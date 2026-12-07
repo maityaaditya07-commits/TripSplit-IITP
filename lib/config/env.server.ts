@@ -1,0 +1,46 @@
+import { z } from "zod";
+
+if (typeof window !== "undefined") {
+  throw new Error("lib/config/env.server.ts must never be imported in client code.");
+}
+
+const serverEnvSchema = z.object({
+  SUPABASE_SERVICE_ROLE_KEY: z.string().trim().optional().or(z.literal("")),
+  GEMINI_API_KEY: z.string().trim().optional().or(z.literal("")),
+});
+
+export type ServerEnv = z.infer<typeof serverEnvSchema>;
+
+function parseServerEnv(): ServerEnv {
+  const parsed = serverEnvSchema.safeParse({
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY || undefined,
+  });
+
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid server environment configuration: ${details}`);
+  }
+  return parsed.data;
+}
+
+export const serverEnv = parseServerEnv();
+
+export function isServiceRoleConfigured(): boolean {
+  return Boolean(serverEnv.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+export function requireServiceRoleKey(): string {
+  if (!serverEnv.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY is not configured. Set it in .env.local for server-only administrative operations."
+    );
+  }
+  return serverEnv.SUPABASE_SERVICE_ROLE_KEY;
+}
+
+export function isGeminiConfigured(): boolean {
+  return Boolean(serverEnv.GEMINI_API_KEY);
+}
