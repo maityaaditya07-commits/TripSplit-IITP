@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-  AlertCircle,
   BedDouble,
   CheckCircle2,
   ExternalLink,
@@ -11,6 +10,7 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -174,13 +174,7 @@ export function CheapestPlansPanel({
             </p>
           </div>
         ) : plansError ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-            <span>{plansError}</span>
-          </div>
+          <InlineAlert message={plansError} tone="warning" />
         ) : cheapestPlans ? (
           <div className="space-y-4 text-xs">
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">

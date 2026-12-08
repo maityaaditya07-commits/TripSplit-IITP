@@ -3,13 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Loader2, Mail, Phone, ShieldAlert } from "lucide-react";
+import { Loader2, Mail, Phone, ShieldAlert } from "lucide-react";
 import {
   requestPhoneOtpAction,
   signInWithEmailAction,
   signUpWithEmailAction,
   verifyPhoneOtpAction,
 } from "@/app/(auth)/actions";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { StageNotice } from "@/components/shared/stage-notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -235,22 +236,7 @@ export function AuthPanel({
       ) : null}
 
       {feedback ? (
-        <div
-          role="alert"
-          className={cn(
-            "flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm",
-            feedback.type === "error"
-              ? "border-red-200 bg-red-50 text-red-900"
-              : "border-emerald-200 bg-emerald-50 text-emerald-900"
-          )}
-        >
-          {feedback.type === "error" ? (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-          )}
-          <span className="min-w-0 leading-relaxed">{feedback.message}</span>
-        </div>
+        <InlineAlert message={feedback.message} tone={feedback.type} className="sm:text-sm" />
       ) : null}
 
       {/* Google OAuth Button */}

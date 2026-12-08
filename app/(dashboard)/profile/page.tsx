@@ -32,21 +32,13 @@ import { getAuthenticatedUser } from "@/lib/auth/authorization";
 import { isSupabaseConfigured } from "@/lib/config/env";
 import { isGeminiConfigured, isServiceRoleConfigured } from "@/lib/config/env.server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getInitials } from "@/lib/utils";
 import { getDashboardDataService } from "@/services/trips.service";
 
 export const metadata: Metadata = {
   title: "Profile",
   robots: { index: false, follow: false },
 };
-
-function getInitials(name: string, email: string): string {
-  const source = name.trim() || email.trim() || "TS";
-  const parts = source.split(/[\s@]+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
-}
 
 function formatJoinDate(iso?: string): string | null {
   if (!iso) return null;
@@ -160,7 +152,7 @@ async function ProfileSessionSection() {
     ? user.app_metadata.providers.filter((p): p is string => typeof p === "string")
     : [];
 
-  const initials = getInitials(initialFullName, email);
+  const initials = getInitials(initialFullName || email.split("@")[0] || "", "TS");
   const joinedLabel = formatJoinDate(user.created_at);
   const stats = dashboard?.stats;
 

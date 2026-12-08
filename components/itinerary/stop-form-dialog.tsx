@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, ChevronDown, ChevronUp, Loader2, MapPin, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, MapPin, Search, X } from "lucide-react";
 import {
   insertStopAction,
   searchPlacesAction,
   updateStopAction,
 } from "@/app/(dashboard)/trips/[tripId]/itinerary/actions";
 import { DialogMotion } from "@/components/motion/primitives";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -243,15 +244,7 @@ export function StopFormDialog({
           </button>
         </div>
 
-        {errorMsg ? (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-900"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-            <span>{errorMsg}</span>
-          </div>
-        ) : null}
+        {errorMsg ? <InlineAlert message={errorMsg} className="mt-4" /> : null}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           <div className="space-y-1">

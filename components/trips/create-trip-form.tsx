@@ -3,21 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  ArrowRight,
-  Calendar,
-  CheckCircle2,
-  Coins,
-  Loader2,
-  MapPin,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, Calendar, CheckCircle2, Coins, Loader2, MapPin, Sparkles } from "lucide-react";
 import {
   createTripAction,
   findCheapestTripPlansAction,
   recordPlannedBookingExpenseAction,
 } from "@/app/(dashboard)/trips/actions";
+import { InlineAlert } from "@/components/shared/inline-alert";
 import { StageNotice } from "@/components/shared/stage-notice";
 import { useToast } from "@/components/shared/toast-provider";
 import { CheapestPlansPanel } from "@/components/trips/cheapest-plans-panel";
@@ -227,15 +219,7 @@ export function CreateTripForm({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {errorMsg ? (
-              <div
-                role="alert"
-                className="mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900 sm:text-sm"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
-                <span>{errorMsg}</span>
-              </div>
-            ) : null}
+            {errorMsg ? <InlineAlert message={errorMsg} className="mb-4 sm:text-sm" /> : null}
 
             <form onSubmit={onSubmit} className="space-y-5">
               <div className="space-y-1.5">
