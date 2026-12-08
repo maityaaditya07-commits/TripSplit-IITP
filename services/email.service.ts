@@ -1,4 +1,4 @@
-import { isResendConfigured, serverEnv } from "@/lib/config/env.server";
+import { isResendConfigured, isSendGridConfigured, serverEnv } from "@/lib/config/env.server";
 
 function escapeHtml(text: string): string {
   return text
@@ -9,15 +9,26 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function parseFromAddress(raw: string): { email: string; name?: string } {
+  const match = raw.match(/^(.*)<([^>]+)>$/);
+  if (match) {
+    const name = match[1]?.trim().replace(/^["']|["']$/g, "");
+    const email = match[2]?.trim() || raw.trim();
+    return name ? { email, name } : { email };
+  }
+  return { email: raw.trim() };
+}
+
 export interface SendTripInviteEmailResult {
   sent: boolean;
+  provider?: "sendgrid" | "resend";
   reason?: "not_configured" | "provider_error";
   errorMessage?: string;
 }
 
 /**
- * Sends a single-use trip invitation email via Resend when RESEND_API_KEY is configured.
- * Invited friends are never added to trip_members until they open the link and accept.
+ * Sends a single-use trip invitation email via Twilio SendGrid (SENDGRID_API_KEY / TWILIO_SENDGRID_API_KEY)
+ * or Resend (RESEND_API_KEY). Invited friends are never added to trip_members until they accept.
  */
 export async function sendTripInviteEmail(input: {
   toEmail: string;
@@ -26,11 +37,14 @@ export async function sendTripInviteEmail(input: {
   inviteUrl: string;
   expiresAt: string;
 }): Promise<SendTripInviteEmailResult> {
-  if (!isResendConfigured() || !serverEnv.RESEND_API_KEY) {
+  const sendGridKey =
+    serverEnv.SENDGRID_API_KEY?.trim() || serverEnv.TWILIO_SENDGRID_API_KEY?.trim();
+  const resendKey = serverEnv.RESEND_API_KEY?.trim();
+
+  if (!isSendGridConfigured() && !isResendConfigured()) {
     return { sent: false, reason: "not_configured" };
   }
 
-  const fromEmail = serverEnv.RESEND_FROM_EMAIL?.trim() || "TripSplit <onboarding@resend.dev>";
   const expiryDate = new Date(input.expiresAt).toLocaleDateString("en-US", {
     dateStyle: "medium",
   });
@@ -39,6 +53,7 @@ export async function sendTripInviteEmail(input: {
   const safeTrip = escapeHtml(input.tripName);
   const safeUrl = escapeHtml(input.inviteUrl);
   const safeExpiry = escapeHtml(expiryDate);
+  const subject = `${input.inviterName} invited you to "${input.tripName}" on TripSplit`;
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; color: #0f172a; line-height: 1.5;">
@@ -70,38 +85,105 @@ export async function sendTripInviteEmail(input: {
     `You will not be added to the trip until you accept. This single-use link expires on ${expiryDate}.`,
   ].join("\n");
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${serverEnv.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [input.toEmail],
-        subject: `${input.inviterName} invited you to "${input.tripName}" on TripSplit`,
-        html,
-        text,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
+  if (sendGridKey) {
+    const rawFrom =
+      serverEnv.SENDGRID_FROM_EMAIL?.trim() || serverEnv.TWILIO_EMAIL_FROM?.trim() || "";
+    if (!rawFrom) {
       return {
         sent: false,
+        provider: "sendgrid",
         reason: "provider_error",
-        errorMessage: errBody?.message || `Email provider returned status ${res.status}.`,
+        errorMessage: "Set SENDGRID_FROM_EMAIL (verified sender email in Twilio SendGrid).",
       };
     }
 
-    return { sent: true };
-  } catch (err) {
-    return {
-      sent: false,
-      reason: "provider_error",
-      errorMessage: err instanceof Error ? err.message : "Failed to reach email provider.",
-    };
+    const fromObj = parseFromAddress(rawFrom);
+    try {
+      const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${sendGridKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email: input.toEmail }] }],
+          from: {
+            email: fromObj.email,
+            name: fromObj.name || "TripSplit",
+          },
+          subject,
+          content: [
+            { type: "text/plain", value: text },
+            { type: "text/html", value: html },
+          ],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          errors?: Array<{ message?: string }>;
+        } | null;
+        return {
+          sent: false,
+          provider: "sendgrid",
+          reason: "provider_error",
+          errorMessage:
+            errBody?.errors?.[0]?.message || `Twilio SendGrid returned status ${res.status}.`,
+        };
+      }
+
+      return { sent: true, provider: "sendgrid" };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: "sendgrid",
+        reason: "provider_error",
+        errorMessage:
+          err instanceof Error ? err.message : "Failed to reach Twilio SendGrid email API.",
+      };
+    }
   }
+
+  if (resendKey) {
+    const fromEmail = serverEnv.RESEND_FROM_EMAIL?.trim() || "TripSplit <onboarding@resend.dev>";
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [input.toEmail],
+          subject,
+          html,
+          text,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
+        return {
+          sent: false,
+          provider: "resend",
+          reason: "provider_error",
+          errorMessage: errBody?.message || `Resend returned status ${res.status}.`,
+        };
+      }
+
+      return { sent: true, provider: "resend" };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: "resend",
+        reason: "provider_error",
+        errorMessage: err instanceof Error ? err.message : "Failed to reach Resend email API.",
+      };
+    }
+  }
+
+  return { sent: false, reason: "not_configured" };
 }
