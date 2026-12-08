@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Loader2, MapPin, Search, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Loader2, MapPin, Search, X } from "lucide-react";
 import {
   insertStopAction,
   searchPlacesAction,
@@ -72,10 +72,10 @@ export function StopFormDialog({
   );
   const [notes, setNotes] = React.useState(editingStop?.notes ?? "");
 
-  const [searchQuery, setSearchQuery] = React.useState("");
   const [searching, setSearching] = React.useState(false);
   const [candidates, setCandidates] = React.useState<GeocodingCandidate[]>([]);
   const [lookupMessage, setLookupMessage] = React.useState<string | null>(null);
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
 
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
@@ -100,11 +100,16 @@ export function StopFormDialog({
 
   async function handlePlaceLookup() {
     if (searching) return;
+    const query = address.trim() || name.trim();
+    if (query.length < 2) {
+      setLookupMessage("Enter a stop name or location first to pin it on the map.");
+      return;
+    }
     setSearching(true);
     setLookupMessage(null);
     setCandidates([]);
     try {
-      const res = await searchPlacesAction(tripId, searchQuery || name);
+      const res = await searchPlacesAction(tripId, query);
       if (!res.ok) {
         setLookupMessage(res.message);
         return;
@@ -112,7 +117,9 @@ export function StopFormDialog({
       const found = res.data?.candidates ?? [];
       setCandidates(found);
       if (found.length === 0) {
-        setLookupMessage("No matching places found. Enter coordinates manually below.");
+        setLookupMessage(
+          "No matching places found. You can still save the stop without coordinates."
+        );
       }
     } finally {
       setSearching(false);
@@ -127,8 +134,16 @@ export function StopFormDialog({
     setLatitude(String(candidate.latitude));
     setLongitude(String(candidate.longitude));
     setCandidates([]);
-    setLookupMessage("Coordinates applied from OpenStreetMap Nominatim.");
+    setLookupMessage("Pinned on map.");
   }
+
+  function clearCoordinates() {
+    setLatitude("");
+    setLongitude("");
+    setLookupMessage(null);
+  }
+
+  const hasCoordinates = Boolean(latitude.trim() && longitude.trim());
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -235,67 +250,6 @@ export function StopFormDialog({
           </button>
         </div>
 
-        {/* Optional Place Lookup */}
-        <div className="mt-4 space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
-          <label htmlFor="place-lookup-input" className="text-xs font-medium text-slate-700">
-            Optional Place Lookup (OpenStreetMap)
-          </label>
-          <div className="flex gap-2">
-            <Input
-              id="place-lookup-input"
-              placeholder="Search city or landmark (e.g. Pushkar, Rajasthan)"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              disabled={searching || submitting}
-              className="h-9 bg-white text-xs"
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={searching || submitting}
-              onClick={handlePlaceLookup}
-              className="shrink-0 gap-1"
-            >
-              {searching ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>Lookup</span>
-            </Button>
-          </div>
-
-          {lookupMessage ? <p className="text-[11px] text-slate-600">{lookupMessage}</p> : null}
-
-          {candidates.length > 0 ? (
-            <ul className="max-h-36 space-y-1 overflow-y-auto pt-1">
-              {candidates.map((cand) => (
-                <li key={`${cand.latitude}-${cand.longitude}-${cand.displayName}`}>
-                  <button
-                    type="button"
-                    onClick={() => applyCandidate(cand)}
-                    className="flex w-full cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-left text-xs hover:border-blue-300 hover:bg-blue-50/40"
-                  >
-                    <MapPin
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600"
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-slate-900">
-                        {cand.displayName}
-                      </span>
-                      <span className="font-mono text-[10px] text-slate-500">
-                        {cand.latitude}, {cand.longitude}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-
         {errorMsg ? (
           <div
             role="alert"
@@ -322,51 +276,78 @@ export function StopFormDialog({
             />
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="stop-address" className="text-xs font-medium text-slate-800">
-              Address or Location Description
-            </label>
-            <Input
-              id="stop-address"
-              placeholder="e.g. Pink City / Sindhi Camp, Jaipur"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              disabled={submitting}
-              maxLength={300}
-            />
-          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="stop-address" className="text-xs font-medium text-slate-800">
+                Location (Optional)
+              </label>
+              {hasCoordinates ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  Pinned on map
+                  <button
+                    type="button"
+                    onClick={clearCoordinates}
+                    disabled={submitting}
+                    className="cursor-pointer text-slate-400 underline hover:text-slate-700"
+                  >
+                    Clear
+                  </button>
+                </span>
+              ) : null}
+            </div>
+            <div className="flex gap-2">
+              <Input
+                id="stop-address"
+                placeholder="e.g. Pink City, Jaipur"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                disabled={submitting}
+                maxLength={300}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={searching || submitting}
+                onClick={handlePlaceLookup}
+                className="shrink-0 gap-1"
+                title="Find and pin this stop on the map"
+              >
+                {searching ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Pin on map</span>
+              </Button>
+            </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label htmlFor="stop-lat" className="text-xs font-medium text-slate-800">
-                Latitude (-90 to 90)
-              </label>
-              <Input
-                id="stop-lat"
-                type="number"
-                step="any"
-                placeholder="26.9124"
-                value={latitude}
-                onChange={(e) => setLatitude(e.target.value)}
-                disabled={submitting}
-                className="font-mono text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="stop-lng" className="text-xs font-medium text-slate-800">
-                Longitude (-180 to 180)
-              </label>
-              <Input
-                id="stop-lng"
-                type="number"
-                step="any"
-                placeholder="75.7873"
-                value={longitude}
-                onChange={(e) => setLongitude(e.target.value)}
-                disabled={submitting}
-                className="font-mono text-xs"
-              />
-            </div>
+            {lookupMessage && !hasCoordinates ? (
+              <p className="text-[11px] text-slate-600">{lookupMessage}</p>
+            ) : null}
+
+            {candidates.length > 0 ? (
+              <ul className="max-h-36 space-y-1 overflow-y-auto pt-1">
+                {candidates.map((cand) => (
+                  <li key={`${cand.latitude}-${cand.longitude}-${cand.displayName}`}>
+                    <button
+                      type="button"
+                      onClick={() => applyCandidate(cand)}
+                      className="flex w-full cursor-pointer items-start gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-2 text-left text-xs hover:border-blue-300 hover:bg-blue-50/50"
+                    >
+                      <MapPin
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium text-slate-900">
+                        {cand.displayName}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -397,22 +378,6 @@ export function StopFormDialog({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="stop-stay" className="text-xs font-medium text-slate-800">
-              Stay Duration (Minutes, Optional)
-            </label>
-            <Input
-              id="stop-stay"
-              type="number"
-              min={0}
-              placeholder="e.g. 1440 for 1 day"
-              value={stayDuration}
-              onChange={(e) => setStayDuration(e.target.value)}
-              disabled={submitting}
-              className="font-mono text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
             <label htmlFor="stop-notes" className="text-xs font-medium text-slate-800">
               Notes
             </label>
@@ -426,6 +391,75 @@ export function StopFormDialog({
               maxLength={2000}
               className="flex w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
             />
+          </div>
+
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/50 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              aria-expanded={showAdvanced}
+              className="flex w-full cursor-pointer items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              <span>Advanced options (coordinates &amp; stay duration)</span>
+              {showAdvanced ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+
+            {showAdvanced ? (
+              <div className="mt-3 space-y-3 border-t border-slate-200/70 pt-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label htmlFor="stop-lat" className="text-xs font-medium text-slate-800">
+                      Latitude (-90 to 90)
+                    </label>
+                    <Input
+                      id="stop-lat"
+                      type="number"
+                      step="any"
+                      placeholder="26.9124"
+                      value={latitude}
+                      onChange={(e) => setLatitude(e.target.value)}
+                      disabled={submitting}
+                      className="bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="stop-lng" className="text-xs font-medium text-slate-800">
+                      Longitude (-180 to 180)
+                    </label>
+                    <Input
+                      id="stop-lng"
+                      type="number"
+                      step="any"
+                      placeholder="75.7873"
+                      value={longitude}
+                      onChange={(e) => setLongitude(e.target.value)}
+                      disabled={submitting}
+                      className="bg-white font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="stop-stay" className="text-xs font-medium text-slate-800">
+                    Stay Duration (Minutes, Optional)
+                  </label>
+                  <Input
+                    id="stop-stay"
+                    type="number"
+                    min={0}
+                    placeholder="e.g. 1440 for 1 day"
+                    value={stayDuration}
+                    onChange={(e) => setStayDuration(e.target.value)}
+                    disabled={submitting}
+                    className="bg-white font-mono text-xs"
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">

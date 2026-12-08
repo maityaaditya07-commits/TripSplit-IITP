@@ -30,6 +30,7 @@ test.describe("Authenticated multi-stop itinerary & Leaflet map journey", () => 
     await page.getByRole("button", { name: /add stop/i }).click();
     const stopDialog1 = page.getByRole("dialog");
     await stopDialog1.getByLabel(/stop name/i).fill("Jaipur");
+    await stopDialog1.getByRole("button", { name: /advanced options/i }).click();
     await stopDialog1.getByLabel(/latitude/i).fill("26.9124");
     await stopDialog1.getByLabel(/longitude/i).fill("75.7873");
     await stopDialog1.getByRole("button", { name: /^add stop$/i }).click();
@@ -39,6 +40,7 @@ test.describe("Authenticated multi-stop itinerary & Leaflet map journey", () => 
     await page.getByRole("button", { name: /add stop/i }).click();
     const stopDialog2 = page.getByRole("dialog");
     await stopDialog2.getByLabel(/stop name/i).fill("Udaipur");
+    await stopDialog2.getByRole("button", { name: /advanced options/i }).click();
     await stopDialog2.getByLabel(/latitude/i).fill("24.5854");
     await stopDialog2.getByLabel(/longitude/i).fill("73.7125");
     await stopDialog2.getByRole("button", { name: /^add stop$/i }).click();
