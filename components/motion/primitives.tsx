@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -14,18 +13,7 @@ export function PageTransition({
   children: React.ReactNode;
   className?: string;
 }) {
-  const prefersReduced = useReducedMotion();
-
-  return (
-    <m.div
-      initial={prefersReduced ? false : { opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: prefersReduced ? 0 : 0.32, ease: EASE_OUT }}
-      className={className}
-    >
-      {children}
-    </m.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
 export function SurfTransition({
@@ -35,20 +23,7 @@ export function SurfTransition({
   children: React.ReactNode;
   className?: string;
 }) {
-  const pathname = usePathname();
-  const prefersReduced = useReducedMotion();
-
-  return (
-    <m.div
-      key={pathname}
-      initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: prefersReduced ? 0 : 0.3, ease: EASE_OUT }}
-      className={className}
-    >
-      {children}
-    </m.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
 export function ScrollFadeIn({
@@ -146,17 +121,10 @@ export function InteractiveCard({
   children: React.ReactNode;
   className?: string;
 }) {
-  const prefersReduced = useReducedMotion();
-
   return (
-    <m.div
-      whileHover={prefersReduced ? undefined : { y: -3 }}
-      whileTap={prefersReduced ? undefined : { scale: 0.99 }}
-      transition={{ duration: 0.2, ease: EASE_OUT }}
-      className={cn("transition-shadow duration-300 hover:shadow-lg", className)}
-    >
+    <div className={cn("transition-shadow duration-150 hover:shadow-md", className)}>
       {children}
-    </m.div>
+    </div>
   );
 }
 

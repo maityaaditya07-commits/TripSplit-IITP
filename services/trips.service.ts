@@ -615,3 +615,17 @@ export async function transitionTripStatusService(input: {
     throw mapDatabaseError(error, "Unable to change trip status.");
   }
 }
+
+export async function deleteTripService(tripId: string): Promise<void> {
+  await requireTripAdmin(tripId);
+  const supabase = await createSupabaseServerClient();
+
+  const { data, error } = await supabase.from("trips").delete().eq("id", tripId).select("id");
+
+  if (error) {
+    throw mapDatabaseError(error, "Unable to delete trip.");
+  }
+  if (!data || data.length === 0) {
+    throw new AppError("FORBIDDEN", "Only the trip creator/owner can delete this trip.", 403);
+  }
+}

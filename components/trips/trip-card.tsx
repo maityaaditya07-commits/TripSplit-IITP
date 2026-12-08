@@ -115,6 +115,7 @@ export function TripCard({ trip }: { trip: TripSummaryCard }) {
               tripName={trip.name}
               status={trip.status}
               myRole={trip.myRole}
+              isOwner={trip.isOwner}
             />
           </div>
           <Link href={`/trips/${trip.id}/overview`}>

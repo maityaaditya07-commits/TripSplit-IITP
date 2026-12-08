@@ -2,8 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, CheckCircle2, Loader2, Pencil, Play, X } from "lucide-react";
-import { transitionTripStatusAction, updateTripAction } from "@/app/(dashboard)/trips/actions";
+import { CheckCircle2, Loader2, Pencil, Play, Trash2, X } from "lucide-react";
+import {
+  deleteTripAction,
+  transitionTripStatusAction,
+  updateTripAction,
+} from "@/app/(dashboard)/trips/actions";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -53,7 +57,7 @@ export function TripOverviewControls({
 
   const [editing, setEditing] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const [confirmTarget, setConfirmTarget] = React.useState<TripStatus | null>(null);
+  const [confirmTarget, setConfirmTarget] = React.useState<TripStatus | "delete" | null>(null);
   const [transitionBusy, setTransitionBusy] = React.useState(false);
 
   const [name, setName] = React.useState(trip.name);
@@ -67,7 +71,7 @@ export function TripOverviewControls({
   const isAdmin = trip.currentUserRole === "admin" && trip.currentUserStatus === "active";
   if (!isAdmin) return null;
 
-  const allowedNext = ALLOWED_TRIP_TRANSITIONS[trip.status];
+  const allowedNext = ALLOWED_TRIP_TRANSITIONS[trip.status].filter((s) => s !== "archived");
   const isEditable = trip.status !== "archived";
 
   async function handleSaveEdit(e: React.FormEvent) {
@@ -109,6 +113,19 @@ export function TripOverviewControls({
     if (!confirmTarget || transitionBusy) return;
     setTransitionBusy(true);
     try {
+      if (confirmTarget === "delete") {
+        const res = await deleteTripAction(trip.id);
+        if (!res.ok) {
+          pushToast("error", res.message);
+          return;
+        }
+        pushToast("success", res.message);
+        setConfirmTarget(null);
+        router.push("/trips");
+        router.refresh();
+        return;
+      }
+
       const res = await transitionTripStatusAction({
         tripId: trip.id,
         nextStatus: confirmTarget,
@@ -152,16 +169,15 @@ export function TripOverviewControls({
 
         {allowedNext.map((nextStatus) => {
           const meta = LIFECYCLE_META[nextStatus];
-          const Icon =
-            nextStatus === "active" ? Play : nextStatus === "completed" ? CheckCircle2 : Archive;
+          const Icon = nextStatus === "active" ? Play : CheckCircle2;
 
           return (
             <Button
               key={nextStatus}
               type="button"
               size="sm"
-              variant={nextStatus === "archived" ? "outline" : meta.variant}
-              className={nextStatus === "archived" ? "gap-1.5 text-slate-700" : "gap-1.5"}
+              variant={meta.variant}
+              className="gap-1.5"
               onClick={() => setConfirmTarget(nextStatus)}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -169,6 +185,19 @@ export function TripOverviewControls({
             </Button>
           );
         })}
+
+        {trip.isOwner ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
+            onClick={() => setConfirmTarget("delete")}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Delete Trip</span>
+          </Button>
+        ) : null}
       </div>
 
       {editing ? (
@@ -293,10 +322,28 @@ export function TripOverviewControls({
 
       <ConfirmDialog
         open={confirmTarget !== null}
-        title={confirmTarget ? LIFECYCLE_META[confirmTarget].label : ""}
-        description={confirmTarget ? LIFECYCLE_META[confirmTarget].description : ""}
-        confirmLabel={confirmTarget ? LIFECYCLE_META[confirmTarget].label : "Confirm"}
-        confirmVariant={confirmTarget === "archived" ? "destructive" : "default"}
+        title={
+          confirmTarget === "delete"
+            ? `Delete "${trip.name}"?`
+            : confirmTarget
+              ? LIFECYCLE_META[confirmTarget].label
+              : ""
+        }
+        description={
+          confirmTarget === "delete"
+            ? "This permanently deletes the trip along with all stops, expenses, balances, and settlements. This cannot be undone."
+            : confirmTarget
+              ? LIFECYCLE_META[confirmTarget].description
+              : ""
+        }
+        confirmLabel={
+          confirmTarget === "delete"
+            ? "Delete Trip"
+            : confirmTarget
+              ? LIFECYCLE_META[confirmTarget].label
+              : "Confirm"
+        }
+        confirmVariant={confirmTarget === "delete" ? "destructive" : "default"}
         busy={transitionBusy}
         onConfirm={handleConfirmTransition}
         onClose={() => setConfirmTarget(null)}

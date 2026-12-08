@@ -23,7 +23,6 @@ const FILTER_OPTIONS: ReadonlyArray<{ label: string; value?: TripStatus }> = [
   { label: "Upcoming", value: "upcoming" },
   { label: "Active", value: "active" },
   { label: "Completed", value: "completed" },
-  { label: "Archived", value: "archived" },
 ];
 
 async function TripsListContent({
@@ -148,7 +147,7 @@ export default function TripsPage({
       <PageHeader
         eyebrow="Itineraries"
         title="Trips"
-        description="Browse upcoming, active, completed, and archived group trips."
+        description="Browse upcoming, active, and completed group trips."
         actions={
           <Link href="/trips/new">
             <Button size="sm" className="gap-1.5">

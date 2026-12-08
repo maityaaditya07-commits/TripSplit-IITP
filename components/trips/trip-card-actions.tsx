@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, CheckCircle2 } from "lucide-react";
-import { transitionTripStatusAction } from "@/app/(dashboard)/trips/actions";
+import { CheckCircle2, Trash2 } from "lucide-react";
+import { deleteTripAction, transitionTripStatusAction } from "@/app/(dashboard)/trips/actions";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -15,33 +15,38 @@ export function TripCardActions({
   tripName,
   status,
   myRole,
+  isOwner,
 }: {
   tripId: string;
   tripName: string;
   status: TripStatus;
   myRole: MemberRole;
+  isOwner: boolean;
 }) {
   const router = useRouter();
   const { pushToast } = useToast();
-  const [confirmTarget, setConfirmTarget] = React.useState<"completed" | "archived" | null>(null);
+  const [confirmTarget, setConfirmTarget] = React.useState<"completed" | "delete" | null>(null);
   const [busy, setBusy] = React.useState(false);
 
-  if (myRole !== "admin") return null;
+  if (myRole !== "admin" && !isOwner) return null;
 
   const allowed = ALLOWED_TRIP_TRANSITIONS[status];
-  const canComplete = allowed.includes("completed");
-  const canArchive = allowed.includes("archived");
+  const canComplete = myRole === "admin" && allowed.includes("completed");
+  const canDelete = isOwner;
 
-  if (!canComplete && !canArchive) return null;
+  if (!canComplete && !canDelete) return null;
 
   async function handleConfirm() {
     if (!confirmTarget || busy) return;
     setBusy(true);
     try {
-      const res = await transitionTripStatusAction({
-        tripId,
-        nextStatus: confirmTarget,
-      });
+      const res =
+        confirmTarget === "delete"
+          ? await deleteTripAction(tripId)
+          : await transitionTripStatusAction({
+              tripId,
+              nextStatus: "completed",
+            });
       pushToast(res.ok ? "success" : "error", res.message);
       if (res.ok) {
         setConfirmTarget(null);
@@ -68,17 +73,17 @@ export function TripCardActions({
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           </Button>
         ) : null}
-        {canArchive ? (
+        {canDelete ? (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            title="Archive / Cancel Trip"
-            aria-label={`Archive trip ${tripName}`}
-            onClick={() => setConfirmTarget("archived")}
+            title="Delete Trip"
+            aria-label={`Delete trip ${tripName}`}
+            onClick={() => setConfirmTarget("delete")}
             className="h-8 w-8 p-0 text-slate-500 hover:bg-red-50 hover:text-red-600"
           >
-            <Archive className="h-4 w-4" aria-hidden="true" />
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
           </Button>
         ) : null}
       </div>
@@ -86,15 +91,15 @@ export function TripCardActions({
       <ConfirmDialog
         open={Boolean(confirmTarget)}
         title={
-          confirmTarget === "completed" ? `Mark "${tripName}" completed?` : `Archive "${tripName}"?`
+          confirmTarget === "completed" ? `Mark "${tripName}" completed?` : `Delete "${tripName}"?`
         }
         description={
           confirmTarget === "completed"
             ? "Completed trips stay accessible for viewing balances, settlements, and analytics."
-            : "Archiving locks the trip as read-only while preserving all expenses, balances, and audit logs."
+            : "This permanently deletes the trip along with all stops, expenses, balances, and settlements. This cannot be undone."
         }
-        confirmLabel={confirmTarget === "completed" ? "Mark Completed" : "Archive Trip"}
-        confirmVariant={confirmTarget === "archived" ? "destructive" : "default"}
+        confirmLabel={confirmTarget === "completed" ? "Mark Completed" : "Delete Trip"}
+        confirmVariant={confirmTarget === "delete" ? "destructive" : "default"}
         busy={busy}
         onClose={() => setConfirmTarget(null)}
         onConfirm={handleConfirm}

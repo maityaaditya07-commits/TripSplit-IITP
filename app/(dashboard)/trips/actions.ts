@@ -27,6 +27,7 @@ import {
 } from "@/services/members.service";
 import {
   createTripService,
+  deleteTripService,
   transitionTripStatusService,
   updateTripDetailsService,
 } from "@/services/trips.service";
@@ -86,6 +87,18 @@ export async function transitionTripStatusAction(input: {
     return { ok: true, message: `Trip marked as ${input.nextStatus}.` };
   } catch (err) {
     const mapped = mapDatabaseError(err, "Unable to change trip status.");
+    return { ok: false, message: mapped.message };
+  }
+}
+
+export async function deleteTripAction(tripId: string): Promise<ActionResult> {
+  try {
+    await deleteTripService(tripId);
+    revalidatePath("/dashboard");
+    revalidatePath("/trips");
+    return { ok: true, message: "Trip deleted permanently." };
+  } catch (err) {
+    const mapped = mapDatabaseError(err, "Unable to delete trip.");
     return { ok: false, message: mapped.message };
   }
 }
