@@ -99,16 +99,22 @@ function extractJsonObject(rawText: string): string {
 
 async function callGeminiApi(
   apiKey: string,
+  model: string,
   prompt: string,
   useSearchGrounding: boolean
 ): Promise<GeminiApiResponse> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.3,
+    maxOutputTokens: 1400,
+  };
+  if (!useSearchGrounding) {
+    generationConfig.responseMimeType = "application/json";
+  }
+
   const body: Record<string, unknown> = {
     contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: {
-      temperature: 0.3,
-      maxOutputTokens: 1400,
-    },
+    generationConfig,
   };
 
   if (useSearchGrounding) {
@@ -166,15 +172,34 @@ export async function findCheapestTripPlansService(
     `Provide 3 transportOptions, 3 stayOptions, and 3 savingTips. Be realistic and concise.`,
   ].join("\n");
 
-  let response: GeminiApiResponse;
-  let groundedWithSearch = true;
+  const attempts: Array<{ model: string; useSearchGrounding: boolean }> = [
+    { model: "gemini-3.5-flash-lite", useSearchGrounding: true },
+    { model: "gemini-3.5-flash-lite", useSearchGrounding: false },
+    { model: "gemini-flash-lite-latest", useSearchGrounding: false },
+    { model: "gemini-3.1-flash-lite", useSearchGrounding: false },
+  ];
 
-  try {
-    response = await callGeminiApi(serverEnv.GEMINI_API_KEY, prompt, true);
-  } catch {
-    // Fallback without google_search tool if grounding is not enabled on the project/key.
-    groundedWithSearch = false;
-    response = await callGeminiApi(serverEnv.GEMINI_API_KEY, prompt, false);
+  let response: GeminiApiResponse | null = null;
+  let groundedWithSearch = false;
+  let lastErrorMessage = "Gemini API request failed.";
+
+  for (const attempt of attempts) {
+    try {
+      response = await callGeminiApi(
+        serverEnv.GEMINI_API_KEY,
+        attempt.model,
+        prompt,
+        attempt.useSearchGrounding
+      );
+      groundedWithSearch = attempt.useSearchGrounding;
+      break;
+    } catch (err) {
+      lastErrorMessage = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  if (!response) {
+    throw new AppError("INTERNAL_ERROR", `Gemini error: ${lastErrorMessage}`, 502);
   }
 
   const rawText = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
