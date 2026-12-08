@@ -5,6 +5,7 @@ import {
 } from "@/engines/membership-eligibility";
 import { requireTripMembership } from "@/lib/auth/authorization";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
+import { chunkIds, fetchAllByKeyset } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   createExpenseSchema,
@@ -91,7 +92,7 @@ export async function getTripExpensesWorkspaceService(
     { data: tripRow, error: tripErr },
     { data: memberRows, error: memErr },
     { data: periodRows, error: periodErr },
-    { data: allActiveTotals, error: totalsErr },
+    allActiveTotals,
   ] = await Promise.all([
     supabase
       .from("trips")
@@ -108,22 +109,34 @@ export async function getTripExpensesWorkspaceService(
       .select("trip_id, user_id, joined_at, left_at")
       .eq("trip_id", tripId)
       .order("joined_at", { ascending: true }),
-    supabase.from("expenses").select("amount_minor").eq("trip_id", tripId).eq("status", "active"),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expenses")
+          .select("id, amount_minor")
+          .eq("trip_id", tripId)
+          .eq("status", "active")
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load expense totals." }
+    ),
   ]);
 
   if (tripErr) throw mapDatabaseError(tripErr, "Unable to load trip details.");
   if (!tripRow) throw new AppError("NOT_FOUND", "Trip not found.", 404);
   if (memErr) throw mapDatabaseError(memErr, "Unable to load trip members.");
   if (periodErr) throw mapDatabaseError(periodErr, "Unable to load membership history.");
-  if (totalsErr) throw mapDatabaseError(totalsErr, "Unable to load expense totals.");
 
   const memberIds = Array.from(new Set((memberRows ?? []).map((m) => m.user_id)));
   const profilesMap = new Map<string, string>();
-  if (memberIds.length > 0) {
+  for (const idChunk of chunkIds(memberIds)) {
     const { data: profiles } = await supabase
       .from("profiles")
       .select("id, full_name")
-      .in("id", memberIds);
+      .in("id", idChunk);
 
     for (const p of profiles ?? []) {
       profilesMap.set(p.id, p.full_name || "Trip Member");
@@ -150,100 +163,70 @@ export async function getTripExpensesWorkspaceService(
     periods: periodsByUser.get(m.user_id) ?? [],
   }));
 
-  // Optional participant filter: narrow down expense IDs for this trip first
-  let participantExpenseIds: string[] | null = null;
-  if (filters.participantId) {
-    const { data: splitMatches, error: splitMatchErr } = await supabase
-      .from("expense_splits")
-      .select("expense_id")
-      .eq("trip_id", tripId)
-      .eq("user_id", filters.participantId);
+  // Optional participant filter uses an indexed PostgREST inner join on expense_splits
+  // (backed by uq_expense_splits_expense_user & idx_expense_splits_trip_user) instead of
+  // serializing thousands of expense IDs into `.in("id", ...)`.
+  let query = filters.participantId
+    ? supabase
+        .from("expenses")
+        .select(
+          "id, trip_id, title, description, category, amount_minor, currency, paid_by, expense_date, split_type, is_fixed_cost, notes, version, status, eligibility_override_reason, created_by, voided_at, created_at, expense_splits!inner(user_id)",
+          { count: "exact" }
+        )
+        .eq("trip_id", tripId)
+        .eq("expense_splits.user_id", filters.participantId)
+    : supabase
+        .from("expenses")
+        .select(
+          "id, trip_id, title, description, category, amount_minor, currency, paid_by, expense_date, split_type, is_fixed_cost, notes, version, status, eligibility_override_reason, created_by, voided_at, created_at",
+          { count: "exact" }
+        )
+        .eq("trip_id", tripId);
 
-    if (splitMatchErr) {
-      throw mapDatabaseError(splitMatchErr, "Unable to filter expenses by participant.");
-    }
-    participantExpenseIds = Array.from(new Set((splitMatches ?? []).map((s) => s.expense_id)));
+  if (!filters.includeVoided) {
+    query = query.eq("status", "active");
+  }
+  if (filters.category) {
+    query = query.eq("category", filters.category);
+  }
+  if (filters.paidBy) {
+    query = query.eq("paid_by", filters.paidBy);
+  }
+  if (filters.fromDate) {
+    query = query.gte("expense_date", `${filters.fromDate}T00:00:00Z`);
+  }
+  if (filters.toDate) {
+    query = query.lte("expense_date", `${filters.toDate}T23:59:59.999Z`);
+  }
+  if (filters.minMinor !== undefined) {
+    query = query.gte("amount_minor", filters.minMinor);
+  }
+  if (filters.maxMinor !== undefined) {
+    query = query.lte("amount_minor", filters.maxMinor);
+  }
+  if (filters.search) {
+    const safePattern = `%${escapePostgrestIlike(filters.search)}%`;
+    query = query.or(`title.ilike.${safePattern},description.ilike.${safePattern}`);
   }
 
-  let expenseRows: Array<{
-    id: string;
-    trip_id: string;
-    title: string;
-    description: string;
-    category: ExpenseCategory;
-    amount_minor: number;
-    currency: string;
-    paid_by: string;
-    expense_date: string;
-    split_type: SplitType;
-    is_fixed_cost: boolean;
-    notes: string;
-    version: number;
-    status: "active" | "voided";
-    eligibility_override_reason: string | null;
-    created_by: string;
-    voided_at: string | null;
-    created_at: string;
-  }> = [];
-  let filteredTotalCount = 0;
+  const fromIdx = (filters.page - 1) * filters.pageSize;
+  const toIdx = fromIdx + filters.pageSize - 1;
 
-  if (participantExpenseIds === null || participantExpenseIds.length > 0) {
-    let query = supabase
-      .from("expenses")
-      .select(
-        "id, trip_id, title, description, category, amount_minor, currency, paid_by, expense_date, split_type, is_fixed_cost, notes, version, status, eligibility_override_reason, created_by, voided_at, created_at",
-        { count: "exact" }
-      )
-      .eq("trip_id", tripId);
+  const {
+    data: rows,
+    count,
+    error: expErr,
+  } = await query
+    .order("expense_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .range(fromIdx, toIdx);
 
-    if (!filters.includeVoided) {
-      query = query.eq("status", "active");
-    }
-    if (filters.category) {
-      query = query.eq("category", filters.category);
-    }
-    if (filters.paidBy) {
-      query = query.eq("paid_by", filters.paidBy);
-    }
-    if (filters.fromDate) {
-      query = query.gte("expense_date", `${filters.fromDate}T00:00:00Z`);
-    }
-    if (filters.toDate) {
-      query = query.lte("expense_date", `${filters.toDate}T23:59:59.999Z`);
-    }
-    if (filters.minMinor !== undefined) {
-      query = query.gte("amount_minor", filters.minMinor);
-    }
-    if (filters.maxMinor !== undefined) {
-      query = query.lte("amount_minor", filters.maxMinor);
-    }
-    if (filters.search) {
-      const safePattern = `%${escapePostgrestIlike(filters.search)}%`;
-      query = query.or(`title.ilike.${safePattern},description.ilike.${safePattern}`);
-    }
-    if (participantExpenseIds !== null) {
-      query = query.in("id", participantExpenseIds);
-    }
-
-    const fromIdx = (filters.page - 1) * filters.pageSize;
-    const toIdx = fromIdx + filters.pageSize - 1;
-
-    const {
-      data: rows,
-      count,
-      error: expErr,
-    } = await query
-      .order("expense_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .range(fromIdx, toIdx);
-
-    if (expErr) {
-      throw mapDatabaseError(expErr, "Unable to load trip expenses.");
-    }
-
-    expenseRows = rows ?? [];
-    filteredTotalCount = count ?? 0;
+  if (expErr) {
+    throw mapDatabaseError(expErr, "Unable to load trip expenses.");
   }
+
+  const expenseRows = rows ?? [];
+  const filteredTotalCount = count ?? 0;
 
   // Batch-load splits for the page's expenses (zero N+1 queries)
   const pageExpenseIds = expenseRows.map((e) => e.id);

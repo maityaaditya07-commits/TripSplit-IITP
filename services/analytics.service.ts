@@ -17,6 +17,7 @@ import { DebtSimplificationError } from "@/engines/debt-simplification.engine";
 import { minorToEditableMajorString } from "@/engines/money";
 import { requireTripMembership } from "@/lib/auth/authorization";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
+import { chunkIds, fetchAllByKeyset, fetchAllPaginated } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   analyticsFilterSchema,
@@ -105,10 +106,10 @@ export async function getTripAnalyticsWorkspaceService(
   const [
     { data: tripRow, error: tripErr },
     { data: memberRows, error: memErr },
-    { data: periodRows, error: periodErr },
-    { data: expenseRows, error: expErr },
-    { data: splitRows, error: splitErr },
-    { data: settlementRows, error: setErr },
+    periodRows,
+    expenseRows,
+    splitRows,
+    settlementRows,
   ] = await Promise.all([
     supabase
       .from("trips")
@@ -122,51 +123,84 @@ export async function getTripAnalyticsWorkspaceService(
       .select("user_id, role, status")
       .eq("trip_id", tripId)
       .order("joined_at", { ascending: true }),
-    supabase.from("membership_periods").select("user_id, joined_at").eq("trip_id", tripId),
-    supabase
-      .from("expenses")
-      .select(
-        "id, trip_id, title, description, category, amount_minor, currency, paid_by, expense_date, split_type, notes, status"
-      )
-      .eq("trip_id", tripId)
-      .order("expense_date", { ascending: false }),
-    supabase
-      .from("expense_splits")
-      .select("id, expense_id, trip_id, user_id, share_minor, is_admin_override")
-      .eq("trip_id", tripId),
-    supabase
-      .from("settlements")
-      .select(
-        "id, trip_id, from_user_id, to_user_id, amount_minor, currency, status, confirmed_at, disputed_at, cancelled_at, dispute_reason, notes, created_at"
-      )
-      .eq("trip_id", tripId)
-      .order("created_at", { ascending: false }),
+    fetchAllPaginated(
+      (from, to) =>
+        supabase
+          .from("membership_periods")
+          .select("id, user_id, joined_at")
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      {
+        errorMessage: "Unable to load membership history.",
+        dedupeKey: (r) => r.id ?? `${r.user_id}:${r.joined_at}`,
+      }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expenses")
+          .select(
+            "id, trip_id, title, description, category, amount_minor, currency, paid_by, expense_date, split_type, notes, status"
+          )
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load trip expenses." }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expense_splits")
+          .select("id, expense_id, trip_id, user_id, share_minor, is_admin_override")
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load expense splits." }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("settlements")
+          .select(
+            "id, trip_id, from_user_id, to_user_id, amount_minor, currency, status, confirmed_at, disputed_at, cancelled_at, dispute_reason, notes, created_at"
+          )
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load settlements." }
+    ),
   ]);
 
   if (tripErr) throw mapDatabaseError(tripErr, "Unable to load trip details.");
   if (!tripRow) throw new AppError("NOT_FOUND", "Trip not found.", 404);
   if (memErr) throw mapDatabaseError(memErr, "Unable to load trip members.");
-  if (periodErr) throw mapDatabaseError(periodErr, "Unable to load membership history.");
-  if (expErr) throw mapDatabaseError(expErr, "Unable to load trip expenses.");
-  if (splitErr) throw mapDatabaseError(splitErr, "Unable to load expense splits.");
-  if (setErr) throw mapDatabaseError(setErr, "Unable to load settlements.");
 
   const userIds = Array.from(
     new Set([
       ...(memberRows ?? []).map((m) => m.user_id),
-      ...(expenseRows ?? []).map((e) => e.paid_by),
-      ...(splitRows ?? []).map((s) => s.user_id),
-      ...(settlementRows ?? []).flatMap((s) => [s.from_user_id, s.to_user_id]),
+      ...expenseRows.map((e) => e.paid_by),
+      ...splitRows.map((s) => s.user_id),
+      ...settlementRows.flatMap((s) => [s.from_user_id, s.to_user_id]),
     ])
   );
 
   // Exclude unnecessary PII (phone, avatar_url) from financial analytics/export fetches
   const profileNameMap = new Map<string, string>();
-  if (userIds.length > 0) {
+  for (const idChunk of chunkIds(userIds)) {
     const { data: profiles, error: profErr } = await supabase
       .from("profiles")
       .select("id, full_name")
-      .in("id", userIds);
+      .in("id", idChunk);
 
     if (profErr) throw mapDatabaseError(profErr, "Unable to load member names.");
     for (const p of profiles ?? []) {
@@ -272,20 +306,26 @@ export async function getTripAnalyticsWorkspaceService(
       });
     }
 
-    const exportSettlements: CsvExportSettlementRow[] = (settlementRows ?? []).map((st) => ({
-      id: st.id,
-      status: st.status,
-      fromUserName: profileNameMap.get(st.from_user_id) ?? "Trip Member",
-      toUserName: profileNameMap.get(st.to_user_id) ?? "Trip Member",
-      currency: st.currency,
-      amountMinor: Number(st.amount_minor),
-      createdAt: st.created_at,
-      confirmedAt: st.confirmed_at,
-      disputedAt: st.disputed_at,
-      cancelledAt: st.cancelled_at,
-      disputeReason: st.dispute_reason,
-      notes: st.notes ?? "",
-    }));
+    exportExpenses.sort(
+      (a, b) => b.expenseDate.localeCompare(a.expenseDate) || a.id.localeCompare(b.id)
+    );
+
+    const exportSettlements: CsvExportSettlementRow[] = (settlementRows ?? [])
+      .map((st) => ({
+        id: st.id,
+        status: st.status,
+        fromUserName: profileNameMap.get(st.from_user_id) ?? "Trip Member",
+        toUserName: profileNameMap.get(st.to_user_id) ?? "Trip Member",
+        currency: st.currency,
+        amountMinor: Number(st.amount_minor),
+        createdAt: st.created_at,
+        confirmedAt: st.confirmed_at,
+        disputedAt: st.disputed_at,
+        cancelledAt: st.cancelled_at,
+        disputeReason: st.dispute_reason,
+        notes: st.notes ?? "",
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 
     return {
       ok: true,

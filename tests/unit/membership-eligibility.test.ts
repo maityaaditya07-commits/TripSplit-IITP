@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveExpenseIsoTimestamp } from "@/components/expenses/expense-form-dialog";
 import {
   getEligibleMemberIdsAt,
   isUserEligibleInPeriods,
@@ -123,5 +124,24 @@ describe("Membership period eligibility rules", () => {
   it("prevents cross-trip eligibility leakage", () => {
     expect(isUserEligibleInPeriods(PERIODS, TRIP_B, "aman", "2026-12-02T20:00:00Z")).toBe(false);
     expect(getEligibleMemberIdsAt(PERIODS, TRIP_B, "2026-12-02T20:00:00Z")).toEqual([]);
+  });
+
+  it("preserves sub-second ISO precision on unchanged expense dates for fractional-second joined_at", () => {
+    const joinedAt = "2026-12-08T06:48:21.742Z";
+    const createdAt = "2026-12-08T06:48:21.900Z";
+    const truncatedLocal = "2026-12-08T12:18:21";
+    const period: MembershipPeriodRecord[] = [
+      { tripId: TRIP_A, userId: "neha", joinedAt, leftAt: null },
+    ];
+
+    // Unchanged new or edited expense keeps exact millisecond timestamp (.900Z >= .742Z)
+    const unchangedIso = resolveExpenseIsoTimestamp(createdAt, truncatedLocal, false);
+    expect(unchangedIso).toBe(createdAt);
+    expect(isUserEligibleInPeriods(period, TRIP_A, "neha", unchangedIso!)).toBe(true);
+
+    // Explicitly edited date converts from local datetime string
+    const editedIso = resolveExpenseIsoTimestamp(createdAt, "2026-12-09T10:30:00", true);
+    expect(editedIso).toBe(new Date("2026-12-09T10:30:00").toISOString());
+    expect(resolveExpenseIsoTimestamp(createdAt, "", true)).toBeNull();
   });
 });

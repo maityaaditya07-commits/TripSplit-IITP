@@ -32,16 +32,3 @@ export const WORKSPACE_NAV_ITEMS: ReadonlyArray<NavDestination> = [
     icon: "profile",
   },
 ];
-
-export const TRIP_MODULES_ROADMAP: ReadonlyArray<{
-  label: string;
-  stage: string;
-  status: "ready" | "upcoming";
-}> = [
-  { label: "Multi-Stop Route Planner & Maps", stage: "Core", status: "ready" },
-  { label: "Group Expense Splitting", stage: "Core", status: "ready" },
-  { label: "Member Window Eligibility", stage: "Core", status: "ready" },
-  { label: "Net Balances & Repayments", stage: "Core", status: "ready" },
-  { label: "Settlement Confirmations", stage: "Core", status: "ready" },
-  { label: "Spend Analytics & CSV Export", stage: "Core", status: "ready" },
-];

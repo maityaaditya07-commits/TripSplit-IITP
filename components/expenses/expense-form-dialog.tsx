@@ -23,7 +23,20 @@ function toDateTimeLocalValue(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function resolveExpenseIsoTimestamp(
+  initialIso: string,
+  localValue: string,
+  dateEdited: boolean
+): string | null {
+  if (!dateEdited) {
+    return initialIso;
+  }
+  if (!localValue) return null;
+  const parsed = new Date(localValue);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 function getDefaultIsoTimestamp(): string {
@@ -62,10 +75,14 @@ export function ExpenseFormDialog({
   const [category, setCategory] = React.useState<ExpenseCategory>(
     editingExpense?.category ?? "food"
   );
+  const [initialExpenseIso] = React.useState(
+    () => editingExpense?.expenseDate ?? getDefaultIsoTimestamp()
+  );
   const [paidBy, setPaidBy] = React.useState(editingExpense?.paidBy ?? currentUserId);
   const [expenseDateLocal, setExpenseDateLocal] = React.useState(() =>
-    toDateTimeLocalValue(editingExpense?.expenseDate ?? getDefaultIsoTimestamp())
+    toDateTimeLocalValue(initialExpenseIso)
   );
+  const [dateEdited, setDateEdited] = React.useState(false);
   const [splitType, setSplitType] = React.useState<SplitType>(editingExpense?.splitType ?? "equal");
   const [isFixedCost, setIsFixedCost] = React.useState(editingExpense?.isFixedCost ?? false);
   const [notes, setNotes] = React.useState(editingExpense?.notes ?? "");
@@ -73,7 +90,6 @@ export function ExpenseFormDialog({
     editingExpense?.eligibilityOverrideReason ?? ""
   );
 
-  const initialExpenseIso = editingExpense?.expenseDate ?? getDefaultIsoTimestamp();
   const [selectedParticipants, setSelectedParticipants] = React.useState<string[]>(() => {
     if (editingExpense) {
       return editingExpense.splits.map((s) => s.userId);
@@ -115,11 +131,10 @@ export function ExpenseFormDialog({
     };
   }, [open, submitting, onClose]);
 
-  const expenseIso = React.useMemo(() => {
-    if (!expenseDateLocal) return null;
-    const parsed = new Date(expenseDateLocal);
-    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-  }, [expenseDateLocal]);
+  const expenseIso = React.useMemo(
+    () => resolveExpenseIsoTimestamp(initialExpenseIso, expenseDateLocal, dateEdited),
+    [initialExpenseIso, expenseDateLocal, dateEdited]
+  );
 
   const eligibilityByUser = React.useMemo(() => {
     const map = new Map<string, boolean>();
@@ -231,6 +246,7 @@ export function ExpenseFormDialog({
   if (!open) return null;
 
   function handleDateChange(newLocal: string) {
+    setDateEdited(true);
     setExpenseDateLocal(newLocal);
     const d = new Date(newLocal);
     if (Number.isNaN(d.getTime())) return;
@@ -467,6 +483,7 @@ export function ExpenseFormDialog({
               <Input
                 id="exp-date"
                 type="datetime-local"
+                step="1"
                 value={expenseDateLocal}
                 onChange={(e) => handleDateChange(e.target.value)}
                 disabled={submitting}

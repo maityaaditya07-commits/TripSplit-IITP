@@ -36,8 +36,8 @@ test.describe("Authenticated Stage 06 Balances & Debt Simplification E2E", () =>
     await expect(page.getByText(/Financially Reconciled/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /Suggested Repayments/i })).toBeVisible();
 
-    // Confirm Stage 07 Settlement placeholder remains untouched (viewing suggestions created no settlements)
+    // Confirm Stage 07 Settlement ledger loads cleanly without creating spurious settlements
     await page.goto(`/trips/${tripId}/settlements`);
-    await expect(page.getByText(/Settlement Tracking/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Outstanding Balances/i })).toBeVisible();
   });
 });

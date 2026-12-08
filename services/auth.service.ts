@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { isSupabaseConfigured, publicEnv } from "@/lib/config/env";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
 import {
@@ -35,7 +36,19 @@ function ensureConfiguredOrError(): ActionResult | null {
   return null;
 }
 
-function getAppOrigin(): string {
+async function getAppOrigin(): Promise<string> {
+  try {
+    const h = await headers();
+    const host = h.get("x-forwarded-host")?.split(",")[0]?.trim() || h.get("host")?.trim();
+    if (host) {
+      const proto =
+        h.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+        (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
+      return `${proto}://${host}`;
+    }
+  } catch {
+    // Outside a Next.js request context (e.g., unit tests), fall back to NEXT_PUBLIC_APP_URL.
+  }
   return publicEnv.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 }
 
@@ -84,7 +97,8 @@ export async function signUpWithEmailService(input: {
   try {
     const supabase = await createSupabaseServerClient();
     const safeNext = sanitizeRedirectPath(input.next, "/dashboard");
-    const emailRedirectTo = `${getAppOrigin()}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+    const appOrigin = await getAppOrigin();
+    const emailRedirectTo = `${appOrigin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
     const { data, error } = await supabase.auth.signUp({
       email: parsed.data.email,
@@ -129,7 +143,8 @@ export async function requestPasswordResetService(input: { email: string }): Pro
 
   try {
     const supabase = await createSupabaseServerClient();
-    const redirectTo = `${getAppOrigin()}/auth/callback?next=${encodeURIComponent("/reset-password")}`;
+    const appOrigin = await getAppOrigin();
+    const redirectTo = `${appOrigin}/auth/callback?next=${encodeURIComponent("/reset-password")}`;
     const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
       redirectTo,
     });
@@ -291,12 +306,13 @@ export async function updateProfileService(input: { fullName: string }): Promise
       throw new AppError("UNAUTHENTICATED", "Sign in to update your profile.", 401);
     }
 
-    const { error } = await supabase
+    const { data: savedProfile, error } = await supabase
       .from("profiles")
-      .update({ full_name: parsed.data.fullName })
-      .eq("id", user.id);
+      .upsert({ id: user.id, full_name: parsed.data.fullName }, { onConflict: "id" })
+      .select("id")
+      .single();
 
-    if (error) {
+    if (error || !savedProfile) {
       throw mapDatabaseError(error, "Unable to update profile.");
     }
     return { ok: true, message: "Profile updated." };

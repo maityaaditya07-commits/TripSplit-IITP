@@ -21,8 +21,8 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
-  X,
 } from "lucide-react";
+import { DisputeSettlementDialog } from "@/components/settlements/dispute-settlement-dialog";
 import {
   cancelSettlementAction,
   confirmSettlementAction,
@@ -99,7 +99,6 @@ export function SettlementsWorkspace({ data }: { data: TripSettlementsWorkspaceD
   const [confirmTarget, setConfirmTarget] = React.useState<SettlementRecordItem | null>(null);
   const [cancelTarget, setCancelTarget] = React.useState<SettlementRecordItem | null>(null);
   const [disputeTarget, setDisputeTarget] = React.useState<SettlementRecordItem | null>(null);
-  const [disputeReason, setDisputeReason] = React.useState("");
   const [disputeError, setDisputeError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
 
@@ -205,10 +204,9 @@ export function SettlementsWorkspace({ data }: { data: TripSettlementsWorkspaceD
     }
   }
 
-  async function handleSubmitDispute(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmitDispute(rawReason: string) {
     if (!disputeTarget || actionBusy) return;
-    const clean = disputeReason.trim();
+    const clean = rawReason.trim();
     if (clean.length < 3 || clean.length > 500) {
       setDisputeError("Enter a clear reason between 3 and 500 characters.");
       return;
@@ -230,7 +228,6 @@ export function SettlementsWorkspace({ data }: { data: TripSettlementsWorkspaceD
       }
       pushToast("success", res.message);
       setDisputeTarget(null);
-      setDisputeReason("");
       router.refresh();
     } finally {
       setActionBusy(false);
@@ -315,7 +312,6 @@ export function SettlementsWorkspace({ data }: { data: TripSettlementsWorkspaceD
                   variant="outline"
                   onClick={() => {
                     setDisputeTarget(item);
-                    setDisputeReason("");
                     setDisputeError(null);
                   }}
                   className="gap-1 border-red-200 text-xs text-red-700 hover:bg-red-50"
@@ -1014,96 +1010,14 @@ export function SettlementsWorkspace({ data }: { data: TripSettlementsWorkspaceD
       />
 
       {/* Dispute Reason Dialog: Receiver Dispute */}
-      {disputeTarget ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dispute-dialog-title"
-        >
-          <div
-            className="fixed inset-0 bg-slate-950/55 backdrop-blur-[1px]"
-            onClick={() => {
-              if (!actionBusy) setDisputeTarget(null);
-            }}
-          />
-          <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 id="dispute-dialog-title" className="text-base font-semibold text-slate-900">
-                  Dispute Settlement Claim
-                </h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  Flagging{" "}
-                  <span className="font-mono font-semibold">
-                    {formatMinorCurrency(disputeTarget.amountMinor, disputeTarget.currency)}
-                  </span>{" "}
-                  claimed by {disputeTarget.fromUserName} preserves the record in audit history
-                  without altering balances.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close dispute dialog"
-                disabled={actionBusy}
-                onClick={() => setDisputeTarget(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitDispute} className="mt-4 space-y-3">
-              <div>
-                <label
-                  htmlFor="dispute-reason-input"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Dispute Reason (required)
-                </label>
-                <textarea
-                  id="dispute-reason-input"
-                  rows={3}
-                  maxLength={500}
-                  value={disputeReason}
-                  onChange={(e) => setDisputeReason(e.target.value)}
-                  placeholder="e.g., Transfer was never received in my bank account or wrong amount."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-zinc-950 focus:ring-2 focus:ring-blue-500/30 focus:outline-none"
-                  required
-                />
-              </div>
-
-              {disputeError ? (
-                <p role="alert" className="text-xs font-medium text-red-600">
-                  {disputeError}
-                </p>
-              ) : null}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={actionBusy}
-                  onClick={() => setDisputeTarget(null)}
-                >
-                  Keep Pending
-                </Button>
-                <Button
-                  type="submit"
-                  variant="destructive"
-                  size="sm"
-                  disabled={actionBusy}
-                  className="gap-1.5"
-                >
-                  {actionBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                  <span>Submit Dispute</span>
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+      <DisputeSettlementDialog
+        key={disputeTarget?.id ?? "none"}
+        target={disputeTarget}
+        busy={actionBusy}
+        error={disputeError}
+        onSubmit={handleSubmitDispute}
+        onClose={() => setDisputeTarget(null)}
+      />
     </div>
   );
 }

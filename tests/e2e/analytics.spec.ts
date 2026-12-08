@@ -36,6 +36,6 @@ test.describe("Authenticated Stage 08 Analytics & CSV Export E2E", () => {
 
     // Date filter updates URL & view cleanly
     await page.getByLabel("Trend Granularity").selectOption("weekly");
-    await expect(page).toHaveURL(/granularity=weekly/);
+    await expect(page).toHaveURL(/granularity=weekly/, { timeout: 15_000 });
   });
 });

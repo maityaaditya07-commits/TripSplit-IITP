@@ -194,11 +194,31 @@ export function mapDatabaseError(
     );
   }
 
-  if (rawMessage.includes("invalid login credentials")) {
+  if (
+    pgCode === "phone_provider_disabled" ||
+    pgCode === "email_provider_disabled" ||
+    pgCode === "provider_disabled" ||
+    pgCode === "signup_disabled" ||
+    pgCode === "otp_disabled" ||
+    rawMessage.includes("unsupported phone provider") ||
+    rawMessage.includes("unsupported provider") ||
+    rawMessage.includes("provider is not enabled") ||
+    rawMessage.includes("phone logins are disabled") ||
+    rawMessage.includes("email logins are disabled") ||
+    rawMessage.includes("signups not allowed")
+  ) {
+    return new AppError(
+      "CONFIG_MISSING",
+      "This sign-in provider is not enabled on the Supabase project. Enable it in Supabase Authentication Providers.",
+      400
+    );
+  }
+
+  if (pgCode === "invalid_credentials" || rawMessage.includes("invalid login credentials")) {
     return new AppError("UNAUTHENTICATED", "Incorrect email or password.", 401);
   }
 
-  if (rawMessage.includes("email not confirmed")) {
+  if (pgCode === "email_not_confirmed" || rawMessage.includes("email not confirmed")) {
     return new AppError(
       "UNAUTHENTICATED",
       "Please verify your email address before signing in.",
@@ -206,8 +226,56 @@ export function mapDatabaseError(
     );
   }
 
-  if (rawMessage.includes("otp") || rawMessage.includes("token has expired")) {
+  if (
+    pgCode === "email_address_invalid" ||
+    (rawMessage.includes("email address") && rawMessage.includes("invalid"))
+  ) {
+    return new AppError(
+      "VALIDATION_ERROR",
+      "Please enter a valid, deliverable email address.",
+      400
+    );
+  }
+
+  if (pgCode === "user_already_exists" || rawMessage.includes("already registered")) {
+    return new AppError(
+      "CONFLICT",
+      "An account with this email already exists. Try signing in instead.",
+      409
+    );
+  }
+
+  if (pgCode === "weak_password" || rawMessage.includes("password should be at least")) {
+    return new AppError(
+      "VALIDATION_ERROR",
+      "Password does not meet security requirements (minimum 8 characters).",
+      400
+    );
+  }
+
+  if (
+    pgCode === "otp_expired" ||
+    rawMessage.includes("otp") ||
+    rawMessage.includes("token has expired") ||
+    rawMessage.includes("expired or is invalid")
+  ) {
     return new AppError("VALIDATION_ERROR", "Verification code is invalid or has expired.", 400);
+  }
+
+  if (
+    rawMessage.includes("fetch failed") ||
+    rawMessage.includes("failed to fetch") ||
+    rawMessage.includes("network") ||
+    rawMessage.includes("econnrefused") ||
+    rawMessage.includes("enotfound") ||
+    rawMessage.includes("etimedout") ||
+    rawMessage.includes("unable to connect")
+  ) {
+    return new AppError(
+      "AUTH_PROVIDER_ERROR",
+      "Network error while contacting the authentication service. Please try again.",
+      503
+    );
   }
 
   return new AppError("INTERNAL_ERROR", fallbackMessage, 500);

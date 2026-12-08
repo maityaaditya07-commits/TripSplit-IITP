@@ -120,12 +120,17 @@ export function getEligibleMemberIdsAt(
   tripId: string,
   expenseAt: string | Date
 ): string[] {
+  const targetMs = toEpochMs(expenseAt);
   const eligible = new Set<string>();
   for (const period of periods) {
-    if (period.tripId !== tripId) continue;
-    if (isUserEligibleInPeriods([period], tripId, period.userId, expenseAt)) {
-      eligible.add(period.userId);
+    if (period.tripId !== tripId || eligible.has(period.userId)) continue;
+    const joinedMs = toEpochMs(period.joinedAt);
+    if (targetMs < joinedMs) continue;
+    if (period.leftAt !== null) {
+      const leftMs = toEpochMs(period.leftAt);
+      if (targetMs > leftMs) continue;
     }
+    eligible.add(period.userId);
   }
   return Array.from(eligible);
 }

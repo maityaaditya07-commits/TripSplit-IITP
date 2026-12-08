@@ -27,18 +27,58 @@ vi.mock("@/lib/config/env", () => ({
 }));
 
 function makeTableQuery(tableName: string) {
-  const result = { data: mockTableResponses[tableName] ?? [], error: null };
+  let rangeSlice: [number, number] | null = null;
+  let limitCount: number | null = null;
+  const gtFilters: Array<[string, unknown]> = [];
+  const orders: Array<{ col: string; ascending: boolean }> = [];
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: () => chain,
     in: () => chain,
-    order: () => chain,
-    limit: () => chain,
+    gt: (col: string, val: unknown) => {
+      gtFilters.push([col, val]);
+      return chain;
+    },
+    order: (col: string, opts?: { ascending?: boolean }) => {
+      orders.push({ col, ascending: opts?.ascending ?? true });
+      return chain;
+    },
+    limit: (n: number) => {
+      limitCount = n;
+      return chain;
+    },
+    range: (from: number, to: number) => {
+      rangeSlice = [from, to];
+      return chain;
+    },
     insert: mockInsert,
     update: mockUpdate,
     delete: mockDelete,
     maybeSingle: mockMaybeSingle,
-    then: (resolve: (val: unknown) => void) => resolve(result),
+    then: (resolve: (val: unknown) => void) => {
+      let data = [
+        ...((mockTableResponses[tableName] as Record<string, unknown>[] | undefined) ?? []),
+      ];
+      for (const [col, val] of gtFilters) {
+        data = data.filter((r) => String(r[col] ?? "") > String(val));
+      }
+      if (orders.length > 0) {
+        data.sort((a, b) => {
+          for (const { col, ascending } of orders) {
+            const av = String(a[col] ?? "");
+            const bv = String(b[col] ?? "");
+            if (av !== bv) return ascending ? av.localeCompare(bv) : bv.localeCompare(av);
+          }
+          return 0;
+        });
+      }
+      if (rangeSlice) {
+        data = data.slice(rangeSlice[0], rangeSlice[1] + 1);
+      } else if (limitCount !== null) {
+        data = data.slice(0, limitCount);
+      }
+      return resolve({ data, error: null });
+    },
   };
   return chain;
 }

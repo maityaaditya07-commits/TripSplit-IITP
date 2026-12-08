@@ -128,4 +128,45 @@ describe("Database error sanitization", () => {
     const expiredErr = mapDatabaseError({ code: "P0001", message: "invitation expired" });
     expect(expiredErr.status).toBe(410);
   });
+
+  it("distinguishes provider config errors, invalid credentials, unconfirmed email, expired OTP, and network errors", () => {
+    const providerErr = mapDatabaseError({
+      code: "phone_provider_disabled",
+      message: "Unsupported phone provider",
+    });
+    expect(providerErr.code).toBe("CONFIG_MISSING");
+    expect(providerErr.message).toMatch(/not enabled/i);
+
+    const oauthProviderErr = mapDatabaseError({
+      message: "Unsupported provider: provider is not enabled",
+    });
+    expect(oauthProviderErr.code).toBe("CONFIG_MISSING");
+
+    const invalidCreds = mapDatabaseError({
+      code: "invalid_credentials",
+      message: "Invalid login credentials",
+    });
+    expect(invalidCreds.code).toBe("UNAUTHENTICATED");
+    expect(invalidCreds.message).toBe("Incorrect email or password.");
+
+    const unconfirmed = mapDatabaseError({
+      code: "email_not_confirmed",
+      message: "Email not confirmed",
+    });
+    expect(unconfirmed.code).toBe("UNAUTHENTICATED");
+    expect(unconfirmed.message).toMatch(/verify your email/i);
+
+    const expiredOtp = mapDatabaseError({
+      code: "otp_expired",
+      message: "Token has expired or is invalid",
+    });
+    expect(expiredOtp.code).toBe("VALIDATION_ERROR");
+    expect(expiredOtp.message).toMatch(/invalid or has expired/i);
+
+    const networkErr = mapDatabaseError({
+      message: "TypeError: fetch failed (ECONNREFUSED)",
+    });
+    expect(networkErr.code).toBe("AUTH_PROVIDER_ERROR");
+    expect(networkErr.status).toBe(503);
+  });
 });

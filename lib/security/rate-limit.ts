@@ -10,25 +10,71 @@ export interface RateLimitResult {
   remaining: number;
 }
 
+/**
+ * Clean adapter interface so a distributed Redis/Upstash backend can replace
+ * the process-local limiter without modifying service-layer callers.
+ */
+export interface RateLimiterAdapter {
+  check(
+    key: string,
+    config: RateLimitConfig,
+    nowMs?: number
+  ): RateLimitResult | Promise<RateLimitResult>;
+  reset(key: string): void | Promise<void>;
+}
+
 interface BucketState {
   timestamps: number[];
   lastAllowedAt: number;
+  expiresAtMs: number;
 }
 
 /**
- * In-memory sliding-window & cooldown guard for OTP abuse protection.
- * Complements Supabase Auth server-side SMS rate limits as defense-in-depth.
+ * Bounded in-memory sliding-window & cooldown guard for OTP abuse protection.
+ *
+ * Serverless limitation: process-local Map state is not shared across concurrent
+ * serverless workers (e.g. Vercel lambdas). Supabase Auth's built-in SMS rate limits
+ * remain the primary enforcement layer, and `RateLimiterAdapter` allows swapping in
+ * Redis/Upstash for multi-instance deployments.
  */
-export class MemoryRateLimiter {
+export class MemoryRateLimiter implements RateLimiterAdapter {
   private readonly store = new Map<string, BucketState>();
+  private readonly maxEntries: number;
+
+  constructor(options: { maxEntries?: number } = {}) {
+    this.maxEntries = Math.max(10, options.maxEntries ?? 5000);
+  }
+
+  get size(): number {
+    return this.store.size;
+  }
+
+  private pruneExpired(nowMs: number): void {
+    for (const [k, bucket] of this.store.entries()) {
+      if (bucket.expiresAtMs <= nowMs) {
+        this.store.delete(k);
+      }
+    }
+    while (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.store.delete(oldestKey);
+    }
+  }
 
   check(key: string, config: RateLimitConfig, nowMs: number = Date.now()): RateLimitResult {
-    const existing = this.store.get(key) ?? { timestamps: [], lastAllowedAt: 0 };
-    const windowStart = nowMs - config.windowMs;
-    const recent = existing.timestamps.filter((ts) => ts > windowStart);
+    const existing = this.store.get(key);
+    if (!existing && this.store.size >= this.maxEntries) {
+      this.pruneExpired(nowMs);
+    }
 
-    if (config.cooldownMs && existing.lastAllowedAt > 0) {
-      const elapsedSinceLast = nowMs - existing.lastAllowedAt;
+    const bucket = existing ?? { timestamps: [], lastAllowedAt: 0, expiresAtMs: 0 };
+    const windowStart = nowMs - config.windowMs;
+    const recent = bucket.timestamps.filter((ts) => ts > windowStart);
+    const retentionMs = Math.max(config.windowMs, config.cooldownMs ?? 0);
+
+    if (config.cooldownMs && bucket.lastAllowedAt > 0) {
+      const elapsedSinceLast = nowMs - bucket.lastAllowedAt;
       if (elapsedSinceLast < config.cooldownMs) {
         const retryAfterSeconds = Math.max(
           1,
@@ -48,7 +94,12 @@ export class MemoryRateLimiter {
         1,
         Math.ceil((oldestInWindow + config.windowMs - nowMs) / 1000)
       );
-      this.store.set(key, { timestamps: recent, lastAllowedAt: existing.lastAllowedAt });
+      this.store.delete(key);
+      this.store.set(key, {
+        timestamps: recent,
+        lastAllowedAt: bucket.lastAllowedAt,
+        expiresAtMs: nowMs + retentionMs,
+      });
       return {
         allowed: false,
         retryAfterSeconds,
@@ -57,7 +108,12 @@ export class MemoryRateLimiter {
     }
 
     const updated = [...recent, nowMs];
-    this.store.set(key, { timestamps: updated, lastAllowedAt: nowMs });
+    this.store.delete(key);
+    this.store.set(key, {
+      timestamps: updated,
+      lastAllowedAt: nowMs,
+      expiresAtMs: nowMs + retentionMs,
+    });
     return {
       allowed: true,
       retryAfterSeconds: 0,

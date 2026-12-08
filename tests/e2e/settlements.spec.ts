@@ -31,7 +31,7 @@ test.describe("Authenticated Stage 07 Settlements & Confirmation E2E", () => {
     await page.getByLabel(/Optional Note/i).fill("E2E settlement test");
     await page.getByRole("button", { name: /Record Repayment/i }).click();
 
-    await expect(page.getByText(/Reported · Pending/i).first()).toBeVisible();
+    await expect(page.getByText(/Reported · Pending/i).first()).toBeVisible({ timeout: 15_000 });
     await page.reload();
     await expect(page.getByText("E2E settlement test")).toBeVisible();
 

@@ -128,6 +128,12 @@ export interface TripBalanceCalculationInput {
   expenses: ReadonlyArray<BalanceExpenseInput>;
   splits: ReadonlyArray<BalanceSplitInput>;
   settlements?: ReadonlyArray<BalanceSettlementInput>;
+  /**
+   * When false, skips allocating per-expense `paidExpenses` and `assignedShares`
+   * breakdown arrays (e.g., for analytics aggregation), cutting peak heap allocations
+   * dramatically on large ledgers while preserving all totals and invariants.
+   */
+  includeBreakdown?: boolean;
 }
 
 export interface TripBalanceSummary {
@@ -202,7 +208,15 @@ function compareUserIds(a: string, b: string): number {
  * Fails loudly with `ReconciliationError` whenever any reconciliation invariant fails.
  */
 export function calculateTripBalances(input: TripBalanceCalculationInput): TripBalanceSummary {
-  const { tripId, baseCurrency, members, expenses, splits, settlements = [] } = input;
+  const {
+    tripId,
+    baseCurrency,
+    members,
+    expenses,
+    splits,
+    settlements = [],
+    includeBreakdown = true,
+  } = input;
 
   if (!tripId || typeof tripId !== "string") {
     throw new ReconciliationError("INVALID_TRIP", "A valid tripId is required.", {
@@ -221,6 +235,7 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
       totalShareMinor: number;
       confirmedSettlementPaidMinor: number;
       confirmedSettlementReceivedMinor: number;
+      hasExpenseParticipation: boolean;
       paidExpenses: MemberPaidExpenseItem[];
       assignedShares: MemberAssignedShareItem[];
     }
@@ -246,6 +261,7 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
       totalShareMinor: 0,
       confirmedSettlementPaidMinor: 0,
       confirmedSettlementReceivedMinor: 0,
+      hasExpenseParticipation: false,
       paidExpenses: [],
       assignedShares: [],
     });
@@ -296,9 +312,13 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
   let activeExpenseCount = 0;
   let excludedVoidedCount = 0;
 
-  // Deterministic processing order by expenseDate desc, then id asc
+  // Deterministic processing order by expenseDate desc, then id asc (pre-parse timestamps once)
+  const expenseMsById = new Map<string, number>();
+  for (const expense of expenses) {
+    expenseMsById.set(expense.id, Date.parse(expense.expenseDate));
+  }
   const orderedExpenses = [...expenses].sort((a, b) => {
-    const timeDiff = Date.parse(b.expenseDate) - Date.parse(a.expenseDate);
+    const timeDiff = (expenseMsById.get(b.id) ?? NaN) - (expenseMsById.get(a.id) ?? NaN);
     if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
     return compareUserIds(a.id, b.id);
   });
@@ -415,14 +435,17 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
       { tripId, expenseId: expense.id, userId: expense.paidBy },
       "Member paid total"
     );
-    payerRecord.paidExpenses.push({
-      expenseId: expense.id,
-      title: expense.title,
-      category: expense.category,
-      amountMinor: expense.amountMinor,
-      expenseDate: expense.expenseDate,
-      splitType: expense.splitType,
-    });
+    payerRecord.hasExpenseParticipation = true;
+    if (includeBreakdown) {
+      payerRecord.paidExpenses.push({
+        expenseId: expense.id,
+        title: expense.title,
+        category: expense.category,
+        amountMinor: expense.amountMinor,
+        expenseDate: expense.expenseDate,
+        splitType: expense.splitType,
+      });
+    }
 
     for (const split of expenseSplits) {
       const participantRecord = memberMap.get(split.userId)!;
@@ -432,17 +455,20 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
         { tripId, expenseId: expense.id, userId: split.userId },
         "Member share total"
       );
-      participantRecord.assignedShares.push({
-        expenseId: expense.id,
-        title: expense.title,
-        category: expense.category,
-        shareMinor: split.shareMinor,
-        expenseAmountMinor: expense.amountMinor,
-        paidBy: expense.paidBy,
-        expenseDate: expense.expenseDate,
-        splitType: expense.splitType,
-        isAdminOverride: Boolean(split.isAdminOverride),
-      });
+      participantRecord.hasExpenseParticipation = true;
+      if (includeBreakdown) {
+        participantRecord.assignedShares.push({
+          expenseId: expense.id,
+          title: expense.title,
+          category: expense.category,
+          shareMinor: split.shareMinor,
+          expenseAmountMinor: expense.amountMinor,
+          paidBy: expense.paidBy,
+          expenseDate: expense.expenseDate,
+          splitType: expense.splitType,
+          isAdminOverride: Boolean(split.isAdminOverride),
+        });
+      }
     }
   }
 
@@ -562,8 +588,7 @@ export function calculateTripBalances(input: TripBalanceCalculationInput): TripB
       netMinor < 0 ? "owes" : netMinor > 0 ? "receives" : "settled";
 
     const hasActivity =
-      rec.paidExpenses.length > 0 ||
-      rec.assignedShares.length > 0 ||
+      rec.hasExpenseParticipation ||
       rec.confirmedSettlementPaidMinor > 0 ||
       rec.confirmedSettlementReceivedMinor > 0;
 
@@ -690,8 +715,22 @@ export function calculateMultiCurrencyTripBalances(input: {
   expenses: ReadonlyArray<BalanceExpenseInput>;
   splits: ReadonlyArray<BalanceSplitInput>;
   settlements?: ReadonlyArray<BalanceSettlementInput>;
+  /**
+   * When false, skips allocating per-expense `paidExpenses` and `assignedShares`
+   * breakdown arrays (e.g., for analytics aggregation), cutting peak heap allocations
+   * dramatically on large ledgers while preserving all totals and invariants.
+   */
+  includeBreakdown?: boolean;
 }): Record<string, TripBalanceSummary> {
-  const { tripId, fallbackCurrency, members, expenses, splits, settlements = [] } = input;
+  const {
+    tripId,
+    fallbackCurrency,
+    members,
+    expenses,
+    splits,
+    settlements = [],
+    includeBreakdown = true,
+  } = input;
   const currencySet = new Set<string>();
 
   for (const e of expenses) {
@@ -715,6 +754,7 @@ export function calculateMultiCurrencyTripBalances(input: {
         expenses,
         splits,
         settlements,
+        includeBreakdown,
       }),
     };
   }
@@ -739,6 +779,7 @@ export function calculateMultiCurrencyTripBalances(input: {
       expenses: currencyExpenses,
       splits: currencySplits,
       settlements: currencySettlements,
+      includeBreakdown,
     });
   }
 

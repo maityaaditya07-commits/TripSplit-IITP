@@ -10,15 +10,15 @@ Issues are preserved chronologically across Stages 01–09. Status taxonomy stri
 
 ---
 
-### ISSUE-001 — Live execution and verification of migrations `0001`–`0005`
+### ISSUE-001 — Live execution and verification of migrations `0001`–`0009`
 
-- **Discovery Stage:** Stage 02 (carried forward through Stage 09; applies alongside `0006` and `0007`)
+- **Discovery Stage:** Stage 02 (resolved after live recovery & acceptance audit)
 - **Affected Stages:** Stages 02–09
 - **Severity:** High
-- **Current Status:** `Blocked — requires credentials or external access`
-- **Description:** Migrations `0001`–`0005` (and `0006`–`0007`) passed full static SQL/security audit (`tests/integration/stage09-hardening.test.ts`), but live execution against a hosted Supabase PostgreSQL instance remains unexecuted.
-- **Evidence:** `.env.local` is absent (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` unset); live Vitest blocks skip via `describe.skipIf(!hasLiveSupabase)`.
-- **Recommended Resolution / Dependencies:** Provision Supabase project, populate `.env.local`, apply `0001`–`0007` sequentially, and execute `npm run test`.
+- **Current Status:** `Resolved — verified with evidence`
+- **Description:** Migrations `0001`–`0008` plus `0009_grant_authenticated_and_service_role_least_privilege.sql` were pushed to `mxwapgqpvhiplrelndbr` via `supabase db push --remote`, and all 11 tables, 35 functions, 14 triggers, RLS policies, and Modules 1–7 were verified with live authenticated sessions.
+- **Evidence:** `supabase migration list --remote`, `pg_tables`/`pg_policies`/`pg_proc`/`pg_trigger` checks, and live Modules 1–7 end-to-end acceptance run (`CLEANUP_COMPLETE:true`).
+- **Recommended Resolution / Dependencies:** Complete.
 
 ### ISSUE-002 — Authenticated itinerary E2E verification
 
@@ -232,23 +232,53 @@ Issues are preserved chronologically across Stages 01–09. Status taxonomy stri
 
 ### ISSUE-023 — In-memory OTP rate limiter non-distributed across serverless instances
 
-- **Discovery Stage:** Stage 09 audit (reviewing `lib/security/rate-limit.ts`)
+- **Discovery Stage:** Stage 09 audit (re-audited post-optimization)
 - **Affected Stages:** Stage 02, Stage 09
 - **Severity:** Low
 - **Current Status:** `Open — unresolved`
-- **Description:** `MemoryRateLimiter` in `lib/security/rate-limit.ts` uses a process-local `Map` (`otpSendLimiter`, `otpVerifyLimiter`), which provides defense-in-depth on single instances but does not share counters across concurrent stateless serverless workers (e.g. Vercel Edge/Node lambdas). Supabase Auth's built-in SMS rate limiting remains the primary enforcement layer.
-- **Evidence:** Code audit of `lib/security/rate-limit.ts` lines 22–75.
-- **Recommended Resolution / Dependencies:** Keep Supabase Dashboard SMS rate limits & CAPTCHA/cooldown configured, and optionally back `MemoryRateLimiter` with Redis/Upstash if deploying high-volume OTP traffic.
+- **Description:** `MemoryRateLimiter` in `lib/security/rate-limit.ts` uses a bounded process-local `Map` (`otpSendLimiter`, `otpVerifyLimiter`) behind `RateLimiterAdapter`. It provides bounded defense-in-depth on single instances but is not connected to Redis/Upstash and does not share counters across concurrent Vercel serverless instances. Supabase Auth's built-in SMS rate limiting remains the primary global enforcement layer.
+- **Evidence:** Code audit of `lib/security/rate-limit.ts` (`MemoryRateLimiter`, `RateLimiterAdapter`) and `tests/unit/realtime-and-rate-limit.test.ts`.
+- **Recommended Resolution / Dependencies:** Keep Supabase Dashboard SMS rate limits & CAPTCHA/cooldown configured, and implement an Upstash Redis REST adapter (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) behind `RateLimiterAdapter` for globally consistent rate limiting.
 
-### ISSUE-024 — Repository has zero Git commits (all workspace files currently untracked)
+### ISSUE-024 — Uncommitted local hardening & optimization changes on `main`
 
-- **Discovery Stage:** Stage 08 / Stage 09 repository audit
-- **Affected Stages:** Stage 09
+- **Discovery Stage:** Stage 08 / Stage 09 repository audit (updated at Pre-Deployment Handoff)
+- **Affected Stages:** Stage 09, Pre-Deploy
 - **Severity:** Medium
 - **Current Status:** `Open — unresolved`
-- **Description:** `git status -sb` reports branch `main` with `No commits yet` and zero configured remotes (`git-tracked files: 0 B`), meaning local workspace source files (`1.566 MB`) lack commit history recovery until an initial commit is recorded by the repository owner.
-- **Evidence:** Observed `git status -sb` (`## No commits yet on main`) and `npm run audit:size`.
-- **Recommended Resolution / Dependencies:** Verify `.env.local` is ignored cleanly by `.gitignore` and create a safe initial Git commit (`git add . && git commit -m "chore: initial TripSplit Stages 01-09 verified baseline"`).
+- **Description:** Repository remote `origin` (`TripSplit-IITP.git`) and initial commits exist (`191` Git-tracked files, `1.376 MB`), but migration `0008`, optimization edits, and updated docs/tests remain uncommitted in the local working tree on `main`.
+- **Evidence:** `git status --short`, `git remote -v`, and `npm run audit:size` (`1.655 MB` workspace source across `200` files).
+- **Recommended Resolution / Dependencies:** Review `git status` / `git diff` (confirming `.env.local` is ignored) and commit/push when ready to deploy.
+
+### ISSUE-025 — Direct `trips` update & custom GUC (`app.allow_owner_transfer`) hardening
+
+- **Discovery Stage:** Pre-deployment security audit (post-Stage 09)
+- **Affected Stages:** Stages 02–09
+- **Severity:** High
+- **Current Status:** `Resolved — verified with evidence`
+- **Description:** In `0007`, `prevent_trip_owner_change()` relied on the custom PostgreSQL GUC `app.allow_owner_transfer`, which is `USERSET` at the SQL level, and `trips_update_admin` (`0002`) allowed direct table `UPDATE` on `trips` without column-level privilege restrictions or an archived/currency trigger guard.
+- **Evidence:** Applied `0008_predeploy_security_hardening.sql` and `0009_grant_authenticated_and_service_role_least_privilege.sql` on `mxwapgqpvhiplrelndbr`; verified `transfer_trip_ownership` succeeds while direct `created_by`/`base_currency` updates and direct `trip_members`/`expenses` writes are blocked.
+- **Recommended Resolution / Dependencies:** Complete.
+
+### ISSUE-026 — Unbounded financial queries (>1,000 rows), repeated auth lookups, and analytics `Intl` allocation
+
+- **Discovery Stage:** Comprehensive Code Quality & Performance Audit
+- **Affected Stages:** Stages 03–09
+- **Severity:** High
+- **Current Status:** `Resolved locally — code fixed, live verification still pending`
+- **Description:** Unpaginated PostgREST queries in `balances.service.ts`, `analytics.service.ts`, `expenses.service.ts`, and `trips.service.ts` risked truncation at PostgREST's 1,000-row limit; `expenses.service.ts` serialized `.in("id", participantExpenseIds)` URLs; `authorization.ts` repeated `auth.getUser()` and `trip_members` lookups per render; `analytics.engine.ts` recreated `Intl.DateTimeFormat` per expense; `MemoryRateLimiter` lacked key pruning/adapter; and `SettlementsWorkspace` re-rendered on dispute textarea typing.
+- **Evidence:** Implemented `lib/supabase/pagination.ts` (`fetchAllByKeyset`, `fetchAllPaginated`, `chunkIds`), `includeBreakdown: false` in `engines/balance.engine.ts` & `engines/analytics.engine.ts` (reducing 500k-split peak heap delta from `167.31 MB` to `132.79 MB` with `0 MB` retained leak), PostgREST `!inner` join participant filter, `React.cache()` in `lib/auth/authorization.ts`, bounded LRU timezone formatter cache + UTC fast path in `engines/analytics.engine.ts`, pre-parsed timestamps in `balance.engine.ts` / `membership-eligibility.ts`, 500ms Realtime debounce + reconnect handling in `hooks/use-trip-realtime.ts`, bounded `MemoryRateLimiter` + `RateLimiterAdapter` in `lib/security/rate-limit.ts`, `LazyMotion` (`domMax`), `DisputeSettlementDialog`, and dead-code removal. Verified via `tests/unit/pagination-and-filters.test.ts`, `tests/unit/auth-deduplication.test.ts`, `tests/unit/realtime-and-rate-limit.test.ts`, `tests/unit/balance.engine.test.ts`, and GC-normalized benchmarks.
+- **Recommended Resolution / Dependencies:** Execute live Supabase `npm run test` & `npm run test:e2e` once `0001`–`0008` are applied.
+
+### ISSUE-027 — Cross-table PostgREST pagination lacks repeatable-read snapshot isolation
+
+- **Discovery Stage:** Post-Optimization Audit
+- **Affected Stages:** Stages 06, 07, 08, 09
+- **Severity:** Low
+- **Current Status:** `Deferred — intentionally not implemented, with explicit reason`
+- **Description:** `fetchAllByKeyset` prevents within-table offset-shift skips and `O(offset)` scans, but `balances.service.ts` and `analytics.service.ts` still hydrate `expenses`, `expense_splits`, and `settlements` over separate PostgREST HTTP requests without a single PostgreSQL `REPEATABLE READ` snapshot. If an expense/split/settlement mutation commits between those reads, a transient cross-table mismatch is possible.
+- **Evidence:** Audit of `lib/supabase/pagination.ts`, `services/balances.service.ts`, and `services/analytics.service.ts`.
+- **Recommended Resolution / Dependencies:** Existing `create_expense_with_splits` / `update_expense_with_splits` RPCs write expenses and splits atomically, and `balance.engine.ts` fails closed with `ReconciliationError` on any mismatch. For trips exceeding ~10k–50k expenses or strict snapshot guarantees, move balance/analytics aggregation into a `READ ONLY` / `REPEATABLE READ` PostgreSQL RPC.
 
 ---
 

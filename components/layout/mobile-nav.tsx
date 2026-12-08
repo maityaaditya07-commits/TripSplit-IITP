@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { NavIcon } from "@/components/layout/nav-icon";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
@@ -59,7 +59,7 @@ export function MobileNavigation({ headerActions }: { headerActions: React.React
             aria-modal="true"
             aria-label="Workspace navigation"
           >
-            <motion.div
+            <m.div
               initial={prefersReduced ? { opacity: 1 } : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={prefersReduced ? { opacity: 0 } : { opacity: 0 }}
@@ -67,7 +67,7 @@ export function MobileNavigation({ headerActions }: { headerActions: React.React
               className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
               onClick={() => setOpenForPathname(null)}
             />
-            <motion.div
+            <m.div
               initial={prefersReduced ? { x: 0 } : { x: "-100%" }}
               animate={{ x: 0 }}
               exit={prefersReduced ? { x: 0 } : { x: "-100%" }}
@@ -83,7 +83,7 @@ export function MobileNavigation({ headerActions }: { headerActions: React.React
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
-            </motion.div>
+            </m.div>
           </div>
         ) : null}
       </AnimatePresence>
@@ -112,7 +112,7 @@ export function MobileNavigation({ headerActions }: { headerActions: React.React
                 )}
               >
                 {isActive ? (
-                  <motion.span
+                  <m.span
                     layoutId="mobile-liquid-pill"
                     transition={
                       prefersReduced

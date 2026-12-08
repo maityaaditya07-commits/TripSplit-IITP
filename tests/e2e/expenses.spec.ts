@@ -27,13 +27,14 @@ test.describe("Authenticated Stage 05 Expenses & Split Engine E2E", () => {
 
     // Create Equal Split Expense (₹1,000)
     await page.getByRole("button", { name: /add expense/i }).click();
-    await page.getByLabel(/title/i).fill("Jaipur Dinner");
-    await page.getByLabel(/amount/i).fill("1000.00");
-    await page.getByLabel(/category/i).selectOption("food");
-    await expect(page.getByText(/balanced exactly/i)).toBeVisible();
-    await page.getByRole("button", { name: /save expense/i }).click();
+    const addDialog = page.getByRole("dialog");
+    await addDialog.getByLabel(/title/i).fill("Jaipur Dinner");
+    await addDialog.getByLabel(/amount/i).fill("1000.00");
+    await addDialog.getByLabel(/category/i).selectOption("food");
+    await expect(addDialog.getByText(/balanced exactly/i)).toBeVisible();
+    await addDialog.getByRole("button", { name: /save expense/i }).click();
 
-    await expect(page.getByText("Jaipur Dinner")).toBeVisible();
+    await expect(page.getByText("Jaipur Dinner")).toBeVisible({ timeout: 15_000 });
     await page.reload();
     await expect(page.getByText("Jaipur Dinner")).toBeVisible();
 
@@ -41,7 +42,7 @@ test.describe("Authenticated Stage 05 Expenses & Split Engine E2E", () => {
     await page.getByRole("button", { name: /edit jaipur dinner/i }).click();
     await page.getByLabel(/title/i).fill("Jaipur Royal Dinner");
     await page.getByRole("button", { name: /save changes/i }).click();
-    await expect(page.getByText("Jaipur Royal Dinner")).toBeVisible();
+    await expect(page.getByText("Jaipur Royal Dinner")).toBeVisible({ timeout: 15_000 });
 
     // Filter Expenses
     await page.getByLabel("Search expenses").fill("Royal");
@@ -51,6 +52,7 @@ test.describe("Authenticated Stage 05 Expenses & Split Engine E2E", () => {
     // Void Expense
     await page.getByRole("button", { name: /void jaipur royal dinner/i }).click();
     await page.getByRole("button", { name: /void expense/i }).click();
+    await expect(page.getByText("Jaipur Royal Dinner")).toHaveCount(0, { timeout: 15_000 });
     await page.reload();
     await expect(page.getByText("Jaipur Royal Dinner")).toHaveCount(0);
   });

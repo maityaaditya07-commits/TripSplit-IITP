@@ -6,6 +6,7 @@ import {
 } from "@/lib/auth/authorization";
 import { isSupabaseConfigured } from "@/lib/config/env";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
+import { fetchAllByKeyset } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   createTripSchema,
@@ -395,7 +396,7 @@ export async function getTripOverviewService(tripId: string): Promise<TripOvervi
   const [
     { data: memberRows, error: memErr },
     { data: stopRows, error: stopsErr },
-    { data: expenseRows, error: expErr },
+    expenseRows,
     { count: activeSettlementCount, error: setErr },
     { data: logRows, error: logsErr },
   ] = await Promise.all([
@@ -410,7 +411,20 @@ export async function getTripOverviewService(tripId: string): Promise<TripOvervi
       .eq("trip_id", tripId)
       .order("sequence_order", { ascending: true })
       .limit(5),
-    supabase.from("expenses").select("amount_minor").eq("trip_id", tripId).eq("status", "active"),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expenses")
+          .select("id, amount_minor")
+          .eq("trip_id", tripId)
+          .eq("status", "active")
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load expense summary." }
+    ),
     supabase
       .from("settlements")
       .select("id", { count: "exact", head: true })
@@ -426,7 +440,6 @@ export async function getTripOverviewService(tripId: string): Promise<TripOvervi
 
   if (memErr) throw mapDatabaseError(memErr, "Unable to load trip members.");
   if (stopsErr) throw mapDatabaseError(stopsErr, "Unable to load itinerary preview.");
-  if (expErr) throw mapDatabaseError(expErr, "Unable to load expense summary.");
   if (setErr) throw mapDatabaseError(setErr, "Unable to check settlement status.");
   if (logsErr) throw mapDatabaseError(logsErr, "Unable to load activity feed.");
 

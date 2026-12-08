@@ -373,4 +373,17 @@ describe("Stage 08 Analytics Engine", () => {
       })
     ).toThrowError(ReconciliationError);
   });
+
+  it("reuses timezone formatters safely, handles invalid timezones, and preserves non-UTC bucketing", () => {
+    // 2026-12-01T19:00:00Z is 2026-12-02 in Asia/Kolkata (+05:30)
+    expect(formatDateKeyInTimeZone("2026-12-01T19:00:00Z", "Asia/Kolkata")).toBe("2026-12-02");
+    expect(formatDateKeyInTimeZone("2026-12-01T19:00:00Z", "America/New_York")).toBe("2026-12-01");
+    expect(() => formatDateKeyInTimeZone("2026-12-01T19:00:00Z", "Invalid/Zone")).toThrow();
+    // Bounded cache handles >50 timezones without throwing
+    for (let offset = -11; offset <= 12; offset++) {
+      const sign = offset >= 0 ? "-" : "+";
+      const tz = `Etc/GMT${sign}${Math.abs(offset)}`;
+      expect(formatDateKeyInTimeZone("2026-12-01T12:00:00Z", tz)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
 });

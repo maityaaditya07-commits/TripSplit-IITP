@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { io } from "next/cache";
 import type { User } from "@supabase/supabase-js";
 import { isSupabaseConfigured } from "@/lib/config/env";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
@@ -13,11 +15,22 @@ export interface TripAuthorizationContext {
 
 /**
  * Returns the verified authenticated user if Supabase is configured and a valid
- * session exists, or null otherwise. Never trusts unverified session payloads.
+ * session exists, or null otherwise.
+ *
+ * Wrapped in React `cache()` so multiple calls within a single Next.js server
+ * request/render pass share one `supabase.auth.getUser()` verification without
+ * ever leaking session state across separate requests.
  */
-export async function getAuthenticatedUser(): Promise<User | null> {
+export const getAuthenticatedUser = cache(async (): Promise<User | null> => {
   if (!isSupabaseConfigured()) {
     return null;
+  }
+
+  // Supabase Auth's getUser() evaluates session expiry via Date.now() after reading cookies();
+  // under Next.js 16.5 cacheComponents + partialPrefetching, await io() defers this check
+  // to request time inside the caller's <Suspense> boundary without making the shell dynamic.
+  if (!process.env.VITEST) {
+    await io();
   }
 
   const supabase = await createSupabaseServerClient();
@@ -30,7 +43,7 @@ export async function getAuthenticatedUser(): Promise<User | null> {
     return null;
   }
   return user;
-}
+});
 
 /**
  * Requires a verified authenticated Supabase user on the server.
@@ -51,13 +64,7 @@ export async function requireAuthenticatedUser(): Promise<User> {
   return user;
 }
 
-/**
- * Explicitly checks membership in `trip_members` on the server in addition to RLS.
- */
-export async function requireTripMembership(
-  tripId: string,
-  options: { requireActive?: boolean } = {}
-): Promise<TripAuthorizationContext> {
+const getTripMembershipRecord = cache(async (tripId: string): Promise<TripAuthorizationContext> => {
   const user = await requireAuthenticatedUser();
   const supabase = await createSupabaseServerClient();
 
@@ -76,16 +83,29 @@ export async function requireTripMembership(
     throw new AppError("FORBIDDEN", "You do not have access to this trip.", 403);
   }
 
-  if (options.requireActive && data.status !== "active") {
-    throw new AppError("FORBIDDEN", "Only active trip members can perform this action.", 403);
-  }
-
   return {
     user,
     tripId,
     role: data.role,
     status: data.status,
   };
+});
+
+/**
+ * Explicitly checks membership in `trip_members` on the server in addition to RLS.
+ * Reuses the request-scoped cached membership lookup per `tripId`.
+ */
+export async function requireTripMembership(
+  tripId: string,
+  options: { requireActive?: boolean } = {}
+): Promise<TripAuthorizationContext> {
+  const ctx = await getTripMembershipRecord(tripId);
+
+  if (options.requireActive && ctx.status !== "active") {
+    throw new AppError("FORBIDDEN", "Only active trip members can perform this action.", 403);
+  }
+
+  return ctx;
 }
 
 /**

@@ -7,6 +7,7 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
   const oauthError = searchParams.get("error");
+  const oauthErrorDesc = (searchParams.get("error_description") ?? "").toLowerCase();
   const next = sanitizeRedirectPath(searchParams.get("next"), "/dashboard");
 
   if (!isSupabaseConfigured()) {
@@ -14,7 +15,12 @@ export async function GET(request: NextRequest) {
   }
 
   if (oauthError) {
-    const codeParam = oauthError === "access_denied" ? "oauth_cancelled" : "oauth_failed";
+    const codeParam =
+      oauthError === "access_denied"
+        ? "oauth_cancelled"
+        : oauthErrorDesc.includes("not enabled") || oauthErrorDesc.includes("unsupported provider")
+          ? "oauth_provider_disabled"
+          : "oauth_failed";
     return NextResponse.redirect(`${origin}/login?error=${codeParam}`);
   }
 

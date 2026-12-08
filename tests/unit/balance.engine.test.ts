@@ -570,4 +570,77 @@ describe("Stage 06 Balance & Reconciliation Engine", () => {
     expect(byId.get(ALEX)?.netMinor).toBe(10000);
     expect(byId.get(BEN)?.netMinor).toBe(-10000);
   });
+
+  it("20: includeBreakdown=false matches full balance totals while omitting itemized breakdown arrays", () => {
+    const baseInput = {
+      tripId: TRIP_ID,
+      baseCurrency: "INR",
+      members: BASE_MEMBERS,
+      expenses: [
+        {
+          id: "exp-1",
+          tripId: TRIP_ID,
+          title: "Hotel",
+          category: "accommodation",
+          amountMinor: 40000,
+          currency: "INR",
+          paidBy: ALEX,
+          expenseDate: "2026-12-01T10:00:00Z",
+          splitType: "equal" as const,
+          status: "active" as const,
+        },
+        {
+          id: "exp-2",
+          tripId: TRIP_ID,
+          title: "Voided Cab",
+          category: "transport",
+          amountMinor: 10000,
+          currency: "INR",
+          paidBy: BEN,
+          expenseDate: "2026-12-01T12:00:00Z",
+          splitType: "equal" as const,
+          status: "voided" as const,
+        },
+      ],
+      splits: [
+        { id: "s1", expenseId: "exp-1", tripId: TRIP_ID, userId: ALEX, shareMinor: 20000 },
+        { id: "s2", expenseId: "exp-1", tripId: TRIP_ID, userId: BEN, shareMinor: 20000 },
+        { id: "s3", expenseId: "exp-2", tripId: TRIP_ID, userId: ALEX, shareMinor: 5000 },
+        { id: "s4", expenseId: "exp-2", tripId: TRIP_ID, userId: BEN, shareMinor: 5000 },
+      ],
+      settlements: [
+        {
+          id: "st-1",
+          tripId: TRIP_ID,
+          fromUserId: BEN,
+          toUserId: ALEX,
+          amountMinor: 5000,
+          currency: "INR",
+          status: "confirmed" as const,
+        },
+      ],
+    };
+
+    const full = calculateTripBalances(baseInput);
+    const compact = calculateTripBalances({ ...baseInput, includeBreakdown: false });
+
+    expect(compact.totalSpentMinor).toBe(full.totalSpentMinor);
+    expect(compact.activeExpenseCount).toBe(full.activeExpenseCount);
+    expect(compact.excludedVoidedCount).toBe(full.excludedVoidedCount);
+    expect(compact.isReconciled).toBe(full.isReconciled);
+    expect(compact.sumOfNetBalancesMinor).toBe(full.sumOfNetBalancesMinor);
+
+    for (let i = 0; i < full.memberBalances.length; i += 1) {
+      const f = full.memberBalances[i]!;
+      const c = compact.memberBalances[i]!;
+      expect(c.userId).toBe(f.userId);
+      expect(c.totalPaidMinor).toBe(f.totalPaidMinor);
+      expect(c.totalShareMinor).toBe(f.totalShareMinor);
+      expect(c.netMinor).toBe(f.netMinor);
+      expect(c.status).toBe(f.status);
+      expect(c.hasActivity).toBe(f.hasActivity);
+      expect(c.paidExpenses).toEqual([]);
+      expect(c.assignedShares).toEqual([]);
+    }
+  });
 });

@@ -22,6 +22,8 @@ type AuthTab = "email" | "phone";
 const ERROR_MESSAGES: Record<string, string> = {
   supabase_not_configured: "Sign-in service is currently unavailable. Please try again later.",
   oauth_cancelled: "Google sign-in was cancelled before completion.",
+  oauth_provider_disabled:
+    "Google sign-in is not enabled on this Supabase project. Enable Google in Supabase Dashboard → Authentication → Providers.",
   oauth_failed: "Google sign-in failed. Verify your Google OAuth credentials in Supabase.",
   oauth_exchange_failed: "Could not establish a session from the OAuth callback. Please try again.",
   missing_auth_code: "Authentication callback was missing an authorization code.",
@@ -50,8 +52,13 @@ export function AuthPanel({
     type: "error" | "success";
     message: string;
   } | null>(() =>
-    initialErrorCode && ERROR_MESSAGES[initialErrorCode]
-      ? { type: "error", message: ERROR_MESSAGES[initialErrorCode] }
+    initialErrorCode
+      ? {
+          type: "error",
+          message:
+            ERROR_MESSAGES[initialErrorCode] ??
+            "Authentication could not be completed. Please try again.",
+        }
       : null
   );
 
@@ -87,6 +94,34 @@ export function AuthPanel({
     setFeedback(null);
     setGoogleLoading(true);
     try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/settings`, {
+            headers: { apikey: supabaseKey },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (settingsRes.ok) {
+            const settings = (await settingsRes.json()) as {
+              external?: Record<string, boolean>;
+            };
+            if (settings.external && settings.external.google === false) {
+              setFeedback({
+                type: "error",
+                message:
+                  ERROR_MESSAGES.oauth_provider_disabled ??
+                  "Google sign-in is not enabled on this Supabase project.",
+              });
+              setGoogleLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // If pre-flight settings check times out or fails, proceed with standard OAuth redirect.
+        }
+      }
+
       const supabase = createSupabaseBrowserClient();
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
       const { error } = await supabase.auth.signInWithOAuth({

@@ -172,6 +172,35 @@ function validateDateKey(value: string, label: string): string {
   return value;
 }
 
+const MAX_TIMEZONE_FORMATTERS = 50;
+const dateKeyFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getDateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = dateKeyFormatterCache.get(timeZone);
+  if (cached) {
+    // Refresh insertion order for bounded LRU eviction
+    dateKeyFormatterCache.delete(timeZone);
+    dateKeyFormatterCache.set(timeZone, cached);
+    return cached;
+  }
+
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+
+  if (dateKeyFormatterCache.size >= MAX_TIMEZONE_FORMATTERS) {
+    const oldestKey = dateKeyFormatterCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      dateKeyFormatterCache.delete(oldestKey);
+    }
+  }
+  dateKeyFormatterCache.set(timeZone, formatter);
+  return formatter;
+}
+
 /**
  * Formats an ISO timestamp deterministically into YYYY-MM-DD in the explicit reporting timezone
  * (defaults to UTC), independent of browser or server host local timezone.
@@ -184,13 +213,10 @@ export function formatDateKeyInTimeZone(isoTimestamp: string, timeZone: string =
       `Invalid expense timestamp encountered: "${isoTimestamp}".`
     );
   }
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  return formatter.format(new Date(ms));
+  if (timeZone === "UTC" && ms >= 0 && ms <= 253_402_300_799_999) {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  return getDateKeyFormatter(timeZone).format(new Date(ms));
 }
 
 function countInclusiveDays(fromDate: string, toDate: string): number {
@@ -655,6 +681,7 @@ export function calculateTripAnalytics(input: TripAnalyticsInput): TripAnalytics
         expenses: input.expenses,
         splits: input.splits,
         settlements: input.settlements,
+        includeBreakdown: false,
       })
     : {
         [baseCurrency]: calculateTripBalances({
@@ -664,6 +691,7 @@ export function calculateTripAnalytics(input: TripAnalyticsInput): TripAnalytics
           expenses: input.expenses,
           splits: input.splits,
           settlements: input.settlements,
+          includeBreakdown: false,
         }),
       };
 

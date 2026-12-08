@@ -15,6 +15,7 @@ import {
 } from "@/engines/debt-simplification.engine";
 import { requireTripMembership } from "@/lib/auth/authorization";
 import { AppError, mapDatabaseError } from "@/lib/errors/db-error";
+import { chunkIds, fetchAllByKeyset, fetchAllPaginated } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { MemberRole, TripStatus } from "@/types";
 
@@ -112,10 +113,10 @@ export async function getTripBalancesWorkspaceService(
   const [
     { data: tripRow, error: tripErr },
     { data: memberRows, error: memErr },
-    { data: periodRows, error: periodErr },
-    { data: expenseRows, error: expErr },
-    { data: splitRows, error: splitErr },
-    { data: settlementRows, error: settlementErr },
+    periodRows,
+    expenseRows,
+    splitRows,
+    settlementRows,
   ] = await Promise.all([
     supabase
       .from("trips")
@@ -127,46 +128,80 @@ export async function getTripBalancesWorkspaceService(
       .select("user_id, role, status")
       .eq("trip_id", tripId)
       .order("joined_at", { ascending: true }),
-    supabase.from("membership_periods").select("user_id, joined_at").eq("trip_id", tripId),
-    supabase
-      .from("expenses")
-      .select(
-        "id, trip_id, title, category, amount_minor, currency, paid_by, expense_date, split_type, status"
-      )
-      .eq("trip_id", tripId)
-      .order("expense_date", { ascending: false }),
-    supabase
-      .from("expense_splits")
-      .select("id, expense_id, trip_id, user_id, share_minor, is_admin_override")
-      .eq("trip_id", tripId),
-    supabase
-      .from("settlements")
-      .select("id, trip_id, from_user_id, to_user_id, amount_minor, currency, status")
-      .eq("trip_id", tripId),
+    fetchAllPaginated(
+      (from, to) =>
+        supabase
+          .from("membership_periods")
+          .select("id, user_id, joined_at")
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      {
+        errorMessage: "Unable to load membership history.",
+        dedupeKey: (r) => r.id ?? `${r.user_id}:${r.joined_at}`,
+      }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expenses")
+          .select(
+            "id, trip_id, title, category, amount_minor, currency, paid_by, expense_date, split_type, status"
+          )
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load trip expenses." }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("expense_splits")
+          .select("id, expense_id, trip_id, user_id, share_minor, is_admin_override")
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to load expense splits." }
+    ),
+    fetchAllByKeyset(
+      (afterId, limit) => {
+        let q = supabase
+          .from("settlements")
+          .select("id, trip_id, from_user_id, to_user_id, amount_minor, currency, status")
+          .eq("trip_id", tripId)
+          .order("id", { ascending: true })
+          .limit(limit);
+        if (afterId) q = q.gt("id", afterId);
+        return q;
+      },
+      { errorMessage: "Unable to inspect settlement records." }
+    ),
   ]);
 
   if (tripErr) throw mapDatabaseError(tripErr, "Unable to load trip details.");
   if (!tripRow) throw new AppError("NOT_FOUND", "Trip not found.", 404);
   if (memErr) throw mapDatabaseError(memErr, "Unable to load trip members.");
-  if (periodErr) throw mapDatabaseError(periodErr, "Unable to load membership history.");
-  if (expErr) throw mapDatabaseError(expErr, "Unable to load trip expenses.");
-  if (splitErr) throw mapDatabaseError(splitErr, "Unable to load expense splits.");
-  if (settlementErr) throw mapDatabaseError(settlementErr, "Unable to inspect settlement records.");
 
   const userIds = Array.from(
     new Set([
       ...(memberRows ?? []).map((m) => m.user_id),
-      ...(expenseRows ?? []).map((e) => e.paid_by),
-      ...(splitRows ?? []).map((s) => s.user_id),
+      ...expenseRows.map((e) => e.paid_by),
+      ...splitRows.map((s) => s.user_id),
     ])
   );
 
   const profileMap = new Map<string, { fullName: string; avatarUrl: string | null }>();
-  if (userIds.length > 0) {
+  for (const idChunk of chunkIds(userIds)) {
     const { data: profiles, error: profErr } = await supabase
       .from("profiles")
       .select("id, full_name, avatar_url")
-      .in("id", userIds);
+      .in("id", idChunk);
 
     if (profErr) throw mapDatabaseError(profErr, "Unable to load member profiles.");
     for (const p of profiles ?? []) {
