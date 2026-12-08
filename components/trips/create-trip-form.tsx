@@ -17,7 +17,11 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { createTripAction, findCheapestTripPlansAction } from "@/app/(dashboard)/trips/actions";
+import {
+  createTripAction,
+  findCheapestTripPlansAction,
+  recordPlannedBookingExpenseAction,
+} from "@/app/(dashboard)/trips/actions";
 import { StageNotice } from "@/components/shared/stage-notice";
 import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -51,6 +55,9 @@ export function CreateTripForm({
   const [plansLoading, setPlansLoading] = React.useState(false);
   const [plansError, setPlansError] = React.useState<string | null>(null);
   const [cheapestPlans, setCheapestPlans] = React.useState<CheapestTripPlansResult | null>(null);
+  const [bookingAmounts, setBookingAmounts] = React.useState<Record<string, string>>({});
+  const [loggingKey, setLoggingKey] = React.useState<string | null>(null);
+  const [loggedKeys, setLoggedKeys] = React.useState<Record<string, boolean>>({});
 
   const canSubmit = supabaseConfigured && authenticated;
 
@@ -70,9 +77,68 @@ export function CreateTripForm({
         setPlansError(res.message);
         return;
       }
+      const nextAmounts: Record<string, string> = {};
+      res.data.transportOptions.forEach((opt, idx) => {
+        if (opt.estimatedAmountNumber) {
+          nextAmounts[`t-${idx}`] = String(opt.estimatedAmountNumber);
+        }
+      });
+      res.data.stayOptions.forEach((stay, idx) => {
+        if (stay.estimatedAmountNumber) {
+          nextAmounts[`s-${idx}`] = String(stay.estimatedAmountNumber);
+        }
+      });
+      setBookingAmounts(nextAmounts);
+      setLoggedKeys({});
       setCheapestPlans(res.data);
     } finally {
       setPlansLoading(false);
+    }
+  }
+
+  async function handleBookAndLog(params: {
+    key: string;
+    title: string;
+    category: "transport" | "accommodation";
+    bookingUrl: string;
+    description: string;
+  }) {
+    window.open(params.bookingUrl, "_blank", "noopener,noreferrer");
+
+    if (!createdTripId) {
+      pushToast(
+        "success",
+        "Opened booking link. Click Plan Trip first to auto-log it to Expenses."
+      );
+      return;
+    }
+
+    const amountText = (bookingAmounts[params.key] ?? "").trim();
+    if (!amountText) {
+      pushToast("error", "Enter an estimated amount to log this booking to Expenses.");
+      return;
+    }
+
+    setLoggingKey(params.key);
+    try {
+      const res = await recordPlannedBookingExpenseAction({
+        tripId: createdTripId,
+        title: params.title,
+        category: params.category,
+        amountText,
+        currency: baseCurrency,
+        bookingUrl: params.bookingUrl,
+        description: params.description,
+      });
+      if (!res.ok) {
+        pushToast("error", res.message);
+        return;
+      }
+      setLoggedKeys((prev) => ({ ...prev, [params.key]: true }));
+      pushToast("success", "Booking logged to Trip Expenses & Analytics.");
+      router.refresh();
+    } finally {
+      setLoggingKey(null);
     }
   }
 
@@ -433,22 +499,86 @@ export function CreateTripForm({
                       <span>Cheapest Transport</span>
                     </h3>
                     <ul className="space-y-2">
-                      {cheapestPlans.transportOptions.map((opt, idx) => (
-                        <li
-                          key={`${opt.mode}-${opt.providerOrRoute}-${idx}`}
-                          className="rounded-lg border border-slate-200 bg-white p-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-900">
-                              {opt.mode} · {opt.providerOrRoute}
-                            </span>
-                            <span className="shrink-0 font-mono font-semibold text-emerald-700">
-                              {opt.estimatedPrice}
-                            </span>
-                          </div>
-                          {opt.tip ? <p className="mt-1 text-slate-600">{opt.tip}</p> : null}
-                        </li>
-                      ))}
+                      {cheapestPlans.transportOptions.map((opt, idx) => {
+                        const itemKey = `t-${idx}`;
+                        const isLogged = Boolean(loggedKeys[itemKey]);
+                        const isBusy = loggingKey === itemKey;
+                        return (
+                          <li
+                            key={`${opt.mode}-${opt.providerOrRoute}-${idx}`}
+                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">
+                                {opt.mode} · {opt.providerOrRoute}
+                              </span>
+                              <span className="shrink-0 font-mono font-semibold text-emerald-700">
+                                {opt.estimatedPrice}
+                              </span>
+                            </div>
+                            {opt.tip ? <p className="text-slate-600">{opt.tip}</p> : null}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                              <a
+                                href={opt.bookingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                <span>Open Booking Page</span>
+                              </a>
+                              {isLogged ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                  <span>Logged to Expenses</span>
+                                </span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label={`Amount for ${opt.mode}`}
+                                    placeholder={baseCurrency}
+                                    value={bookingAmounts[itemKey] ?? ""}
+                                    onChange={(e) =>
+                                      setBookingAmounts((prev) => ({
+                                        ...prev,
+                                        [itemKey]: e.target.value,
+                                      }))
+                                    }
+                                    className="h-7 w-20 px-2 font-mono text-[11px]"
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleBookAndLog({
+                                        key: itemKey,
+                                        title: `${opt.mode}: ${opt.providerOrRoute}`,
+                                        category: "transport",
+                                        bookingUrl: opt.bookingUrl,
+                                        description: `${originName} → ${destinationName}`,
+                                      })
+                                    }
+                                    className="h-7 px-2 text-[11px]"
+                                  >
+                                    {isBusy ? (
+                                      <Loader2
+                                        className="h-3 w-3 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <span>Book &amp; Log</span>
+                                    )}
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ) : null}
@@ -460,22 +590,86 @@ export function CreateTripForm({
                       <span>Budget Stays</span>
                     </h3>
                     <ul className="space-y-2">
-                      {cheapestPlans.stayOptions.map((stay, idx) => (
-                        <li
-                          key={`${stay.type}-${stay.areaOrExample}-${idx}`}
-                          className="rounded-lg border border-slate-200 bg-white p-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-900">
-                              {stay.type} · {stay.areaOrExample}
-                            </span>
-                            <span className="shrink-0 font-mono font-semibold text-emerald-700">
-                              {stay.estimatedPricePerNight}
-                            </span>
-                          </div>
-                          {stay.tip ? <p className="mt-1 text-slate-600">{stay.tip}</p> : null}
-                        </li>
-                      ))}
+                      {cheapestPlans.stayOptions.map((stay, idx) => {
+                        const itemKey = `s-${idx}`;
+                        const isLogged = Boolean(loggedKeys[itemKey]);
+                        const isBusy = loggingKey === itemKey;
+                        return (
+                          <li
+                            key={`${stay.type}-${stay.areaOrExample}-${idx}`}
+                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">
+                                {stay.type} · {stay.areaOrExample}
+                              </span>
+                              <span className="shrink-0 font-mono font-semibold text-emerald-700">
+                                {stay.estimatedPricePerNight}
+                              </span>
+                            </div>
+                            {stay.tip ? <p className="text-slate-600">{stay.tip}</p> : null}
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                              <a
+                                href={stay.bookingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                <span>Open Booking Page</span>
+                              </a>
+                              {isLogged ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                  <span>Logged to Expenses</span>
+                                </span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label={`Amount for ${stay.type}`}
+                                    placeholder={baseCurrency}
+                                    value={bookingAmounts[itemKey] ?? ""}
+                                    onChange={(e) =>
+                                      setBookingAmounts((prev) => ({
+                                        ...prev,
+                                        [itemKey]: e.target.value,
+                                      }))
+                                    }
+                                    className="h-7 w-20 px-2 font-mono text-[11px]"
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleBookAndLog({
+                                        key: itemKey,
+                                        title: `${stay.type}: ${stay.areaOrExample}`,
+                                        category: "accommodation",
+                                        bookingUrl: stay.bookingUrl,
+                                        description: `Stay in ${destinationName}`,
+                                      })
+                                    }
+                                    className="h-7 px-2 text-[11px]"
+                                  >
+                                    {isBusy ? (
+                                      <Loader2
+                                        className="h-3 w-3 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <span>Book &amp; Log</span>
+                                    )}
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ) : null}

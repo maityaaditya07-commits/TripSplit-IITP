@@ -16,6 +16,8 @@ export interface CheapestTransportOption {
   mode: string;
   providerOrRoute: string;
   estimatedPrice: string;
+  estimatedAmountNumber: number | null;
+  bookingUrl: string;
   tip: string;
 }
 
@@ -23,6 +25,8 @@ export interface CheapestStayOption {
   type: string;
   areaOrExample: string;
   estimatedPricePerNight: string;
+  estimatedAmountNumber: number | null;
+  bookingUrl: string;
   tip: string;
 }
 
@@ -84,6 +88,52 @@ interface GeminiApiResponse {
   error?: {
     message?: string;
   };
+}
+
+function parseEstimatedAmount(priceText: string): number | null {
+  const match = priceText.replaceAll(",", "").match(/(\d+(?:\.\d{1,2})?)/);
+  if (!match) return null;
+  const val = Number(match[1]);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+function buildTransportBookingUrl(params: {
+  mode: string;
+  providerOrRoute: string;
+  originName: string;
+  destinationName: string;
+  startDate: string;
+}): string {
+  const modeLower = params.mode.toLowerCase();
+  if (modeLower.includes("flight") || modeLower.includes("air")) {
+    return `https://www.google.com/travel/flights?q=${encodeURIComponent(
+      `Flights from ${params.originName} to ${params.destinationName} on ${params.startDate}`
+    )}`;
+  }
+  if (modeLower.includes("bus")) {
+    return `https://www.google.com/search?q=${encodeURIComponent(
+      `Book ${params.providerOrRoute} bus ${params.originName} to ${params.destinationName} ${params.startDate}`
+    )}`;
+  }
+  if (modeLower.includes("train") || modeLower.includes("rail")) {
+    return `https://www.google.com/search?q=${encodeURIComponent(
+      `Book ${params.providerOrRoute} train ${params.originName} to ${params.destinationName} ${params.startDate}`
+    )}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(
+    `Book ${params.mode} ${params.providerOrRoute} ${params.originName} to ${params.destinationName} ${params.startDate}`
+  )}`;
+}
+
+function buildStayBookingUrl(params: {
+  type: string;
+  areaOrExample: string;
+  destinationName: string;
+  startDate: string;
+  endDate: string;
+}): string {
+  const query = `${params.areaOrExample}, ${params.destinationName}`;
+  return `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(query)}&checkin=${encodeURIComponent(params.startDate)}&checkout=${encodeURIComponent(params.endDate)}`;
 }
 
 function extractJsonObject(rawText: string): string {
@@ -236,8 +286,28 @@ export async function findCheapestTripPlansService(
   return {
     summary: parsedJson.summary,
     estimatedBudgetPerPerson: parsedJson.estimatedBudgetPerPerson,
-    transportOptions: parsedJson.transportOptions.slice(0, 4),
-    stayOptions: parsedJson.stayOptions.slice(0, 4),
+    transportOptions: parsedJson.transportOptions.slice(0, 4).map((opt) => ({
+      ...opt,
+      estimatedAmountNumber: parseEstimatedAmount(opt.estimatedPrice),
+      bookingUrl: buildTransportBookingUrl({
+        mode: opt.mode,
+        providerOrRoute: opt.providerOrRoute,
+        originName: parsed.originName,
+        destinationName: parsed.destinationName,
+        startDate: parsed.startDate,
+      }),
+    })),
+    stayOptions: parsedJson.stayOptions.slice(0, 4).map((stay) => ({
+      ...stay,
+      estimatedAmountNumber: parseEstimatedAmount(stay.estimatedPricePerNight),
+      bookingUrl: buildStayBookingUrl({
+        type: stay.type,
+        areaOrExample: stay.areaOrExample,
+        destinationName: parsed.destinationName,
+        startDate: parsed.startDate,
+        endDate: parsed.endDate,
+      }),
+    })),
     savingTips: parsedJson.savingTips.slice(0, 4),
     sources,
     groundedWithSearch: groundedWithSearch && sources.length > 0,

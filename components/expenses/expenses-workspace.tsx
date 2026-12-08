@@ -7,15 +7,21 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Filter,
+  Loader2,
   Pencil,
   Plus,
   Receipt,
   Search,
   ShieldAlert,
+  Smartphone,
   UserCheck,
 } from "lucide-react";
-import { voidExpenseAction } from "@/app/(dashboard)/trips/[tripId]/expenses/actions";
+import {
+  createExpenseAction,
+  voidExpenseAction,
+} from "@/app/(dashboard)/trips/[tripId]/expenses/actions";
 import { ExpenseCategoryBadge } from "@/components/expenses/expense-category-badge";
 import { ExpenseFormDialog } from "@/components/expenses/expense-form-dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -25,9 +31,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { isUserEligibleInPeriods } from "@/engines/membership-eligibility";
+import { parseMajorAmountToMinor } from "@/engines/money";
 import { EXPENSE_CATEGORIES } from "@/lib/constants/trip";
 import { cn, formatMinorCurrency } from "@/lib/utils";
 import type { ExpenseListItem, TripExpensesWorkspaceData } from "@/services/expenses.service";
+import type { ExpenseCategory } from "@/types";
 
 function formatExpenseTimestamp(iso: string): string {
   const d = new Date(iso);
@@ -39,6 +48,23 @@ function formatExpenseTimestamp(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
+}
+
+function subscribeUpiStorage(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener("tripsplit:upi-updated", callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener("tripsplit:upi-updated", callback);
+  };
+}
+
+function getStoredUpiId(): string {
+  try {
+    return window.localStorage.getItem("tripsplit:my-upi-id") ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData }) {
@@ -54,6 +80,78 @@ export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData })
   const [voiding, setVoiding] = React.useState(false);
 
   const [searchText, setSearchText] = React.useState(searchParams.get("search") ?? "");
+  const myUpiId = React.useSyncExternalStore(subscribeUpiStorage, getStoredUpiId, () => "");
+  const [upiPayee, setUpiPayee] = React.useState("");
+  const [upiAmount, setUpiAmount] = React.useState("");
+  const [upiTitle, setUpiTitle] = React.useState("");
+  const [upiCategory, setUpiCategory] = React.useState<ExpenseCategory>("other");
+  const [loggingUpi, setLoggingUpi] = React.useState(false);
+
+  function handleSaveMyUpi(nextValue: string) {
+    try {
+      if (nextValue.trim()) {
+        window.localStorage.setItem("tripsplit:my-upi-id", nextValue);
+      } else {
+        window.localStorage.removeItem("tripsplit:my-upi-id");
+      }
+      window.dispatchEvent(new Event("tripsplit:upi-updated"));
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+
+  async function handleQuickUpiSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data.canCreateExpense || loggingUpi) return;
+
+    const trimmedPayee = upiPayee.trim();
+    const trimmedTitle = upiTitle.trim() || (trimmedPayee ? `UPI to ${trimmedPayee}` : "");
+    if (!trimmedPayee || !trimmedTitle) {
+      pushToast("error", "Enter the receiver's UPI ID and a short title.");
+      return;
+    }
+
+    const parsed = parseMajorAmountToMinor(upiAmount, data.baseCurrency);
+    if (!parsed.ok || parsed.amountMinor <= 0) {
+      pushToast("error", parsed.ok ? "Enter an amount greater than zero." : parsed.error);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const eligibleIds = data.members
+      .filter((m) => isUserEligibleInPeriods(m.periods, data.tripId, m.userId, nowIso))
+      .map((m) => m.userId);
+    const participantIds = eligibleIds.length > 0 ? eligibleIds : [data.currentUserId];
+
+    setLoggingUpi(true);
+    try {
+      const res = await createExpenseAction({
+        tripId: data.tripId,
+        title: trimmedTitle.slice(0, 160),
+        description: myUpiId.trim()
+          ? `Paid via UPI (${myUpiId.trim()} → ${trimmedPayee})`
+          : `Paid via UPI to ${trimmedPayee}`,
+        category: upiCategory,
+        amountMinor: parsed.amountMinor,
+        currency: data.baseCurrency,
+        paidBy: data.currentUserId,
+        expenseDate: nowIso,
+        splitType: "equal",
+        isFixedCost: false,
+        notes: `[UPI: ${trimmedPayee}]`,
+        participantIds,
+      });
+      pushToast(res.ok ? "success" : "error", res.message);
+      if (res.ok) {
+        setUpiPayee("");
+        setUpiAmount("");
+        setUpiTitle("");
+        router.refresh();
+      }
+    } finally {
+      setLoggingUpi(false);
+    }
+  }
 
   function applyFilterParam(updates: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -159,6 +257,107 @@ export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData })
           </CardContent>
         </Card>
       </div>
+
+      {/* Quick UPI Tracker */}
+      {data.canCreateExpense ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="inline-flex items-center gap-2 text-sm">
+                  <Smartphone className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                  <span>UPI Payment Tracker</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Save your UPI ID and log any UPI payment made during the trip directly into
+                  Expenses &amp; Analytics.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <label htmlFor="my-upi-id" className="text-xs font-medium text-slate-600">
+                  My UPI ID:
+                </label>
+                <Input
+                  id="my-upi-id"
+                  placeholder="yourname@okaxis"
+                  value={myUpiId}
+                  onChange={(e) => handleSaveMyUpi(e.target.value)}
+                  className="h-8 w-44 font-mono text-xs"
+                />
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleQuickUpiSubmit} className="grid gap-2.5 sm:grid-cols-12">
+              <Input
+                placeholder="Receiver UPI ID (e.g. friend@ybl)"
+                aria-label="Receiver UPI ID"
+                value={upiPayee}
+                onChange={(e) => setUpiPayee(e.target.value)}
+                disabled={loggingUpi}
+                className="h-9 font-mono text-xs sm:col-span-3"
+                required
+              />
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder={`Amount (${data.baseCurrency})`}
+                aria-label="UPI amount"
+                value={upiAmount}
+                onChange={(e) => setUpiAmount(e.target.value)}
+                disabled={loggingUpi}
+                className="h-9 font-mono text-xs sm:col-span-2"
+                required
+              />
+              <Input
+                placeholder="For (e.g. Cab, Hotel, Dinner)"
+                aria-label="UPI payment title"
+                value={upiTitle}
+                onChange={(e) => setUpiTitle(e.target.value)}
+                disabled={loggingUpi}
+                className="h-9 text-xs sm:col-span-3"
+              />
+              <select
+                aria-label="UPI expense category"
+                value={upiCategory}
+                onChange={(e) => setUpiCategory(e.target.value as ExpenseCategory)}
+                disabled={loggingUpi}
+                className="flex h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 sm:col-span-2"
+              >
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center gap-1.5 sm:col-span-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={loggingUpi}
+                  className="h-9 flex-1 text-xs"
+                >
+                  {loggingUpi ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <span>Log UPI</span>
+                  )}
+                </Button>
+                {upiPayee.includes("@") && Number(upiAmount) > 0 ? (
+                  <a
+                    href={`upi://pay?pa=${encodeURIComponent(upiPayee.trim())}&pn=${encodeURIComponent(upiTitle.trim() || "TripSplit")}&am=${encodeURIComponent(upiAmount.trim())}&cu=${encodeURIComponent(data.baseCurrency)}&tn=${encodeURIComponent(upiTitle.trim() || "TripSplit")}`}
+                    title="Open in UPI App"
+                    aria-label="Open in UPI App"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-blue-600 hover:bg-slate-50"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                ) : null}
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Filter & Search Bar */}
       <Card>

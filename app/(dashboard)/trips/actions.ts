@@ -1,13 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getAuthenticatedUser } from "@/lib/auth/authorization";
+import { parseMajorAmountToMinor } from "@/engines/money";
+import { getAuthenticatedUser, requireAuthenticatedUser } from "@/lib/auth/authorization";
 import { getAppOrigin } from "@/lib/config/origin";
 import { mapDatabaseError } from "@/lib/errors/db-error";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createTripInviteFormSchema, revokeTripInviteSchema } from "@/lib/validations/members";
 import type { ActionResult } from "@/services/auth.service";
 import { sendTripInviteEmail } from "@/services/email.service";
+import { createExpenseService } from "@/services/expenses.service";
 import {
   type CheapestTripPlansResult,
   findCheapestTripPlansService,
@@ -105,6 +107,73 @@ export async function findCheapestTripPlansAction(input: {
     };
   } catch (err) {
     const mapped = mapDatabaseError(err, "Unable to fetch cheapest travel plans.");
+    return { ok: false, message: mapped.message };
+  }
+}
+
+export async function recordPlannedBookingExpenseAction(input: {
+  tripId: string;
+  title: string;
+  category: "transport" | "accommodation";
+  amountText: string;
+  currency: string;
+  bookingUrl: string;
+  description?: string;
+}): Promise<ActionResult<{ expenseId: string }>> {
+  try {
+    const user = await requireAuthenticatedUser();
+    const parsedAmount = parseMajorAmountToMinor(input.amountText, input.currency);
+    if (!parsedAmount.ok || parsedAmount.amountMinor <= 0) {
+      return {
+        ok: false,
+        message: parsedAmount.ok ? "Enter an amount greater than 0." : parsedAmount.error,
+      };
+    }
+
+    const supabase = await createSupabaseServerClient();
+    const { data: activeMembers, error: membersErr } = await supabase
+      .from("trip_members")
+      .select("user_id")
+      .eq("trip_id", input.tripId)
+      .eq("status", "active");
+
+    if (membersErr) {
+      throw mapDatabaseError(membersErr, "Unable to load trip members.");
+    }
+
+    const participantIds = (activeMembers ?? []).map((m) => m.user_id);
+    if (!participantIds.includes(user.id)) {
+      participantIds.push(user.id);
+    }
+
+    const result = await createExpenseService({
+      tripId: input.tripId,
+      title: input.title.slice(0, 160),
+      description: input.description?.slice(0, 1000) ?? "",
+      category: input.category,
+      amountMinor: parsedAmount.amountMinor,
+      currency: input.currency,
+      paidBy: user.id,
+      expenseDate: new Date().toISOString(),
+      splitType: "equal",
+      isFixedCost: false,
+      notes: `Booked via TripSplit link: ${input.bookingUrl}`,
+      participantIds,
+    });
+
+    revalidatePath(`/trips/${input.tripId}/expenses`);
+    revalidatePath(`/trips/${input.tripId}/balances`);
+    revalidatePath(`/trips/${input.tripId}/settlements`);
+    revalidatePath(`/trips/${input.tripId}/analytics`);
+    revalidatePath(`/trips/${input.tripId}/overview`);
+
+    return {
+      ok: true,
+      message: "Added to Trip Expenses & Analytics.",
+      data: result,
+    };
+  } catch (err) {
+    const mapped = mapDatabaseError(err, "Unable to record booking expense.");
     return { ok: false, message: mapped.message };
   }
 }

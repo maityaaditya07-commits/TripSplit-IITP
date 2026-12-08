@@ -1,7 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Loader2, ShieldAlert, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  ShieldAlert,
+  Smartphone,
+  X,
+} from "lucide-react";
 import {
   createExpenseAction,
   updateExpenseAction,
@@ -41,6 +49,27 @@ export function resolveExpenseIsoTimestamp(
 
 function getDefaultIsoTimestamp(): string {
   return new Date().toISOString();
+}
+
+function extractUpiFromNotes(rawNotes: string | null | undefined): {
+  cleanNotes: string;
+  upiId: string;
+} {
+  const raw = rawNotes ?? "";
+  const match = raw.match(/\[UPI:\s*([^\]]+)\]/i);
+  if (!match) {
+    return { cleanNotes: raw, upiId: "" };
+  }
+  const cleanNotes = raw.replace(/\s*\[UPI:\s*[^\]]+\]\s*/gi, " ").trim();
+  return { cleanNotes, upiId: (match[1] ?? "").trim() };
+}
+
+function mergeNotesWithUpi(cleanNotes: string, upiId: string): string {
+  const trimmedNotes = cleanNotes.trim();
+  const trimmedUpi = upiId.trim();
+  if (!trimmedUpi) return trimmedNotes;
+  const tag = `[UPI: ${trimmedUpi}]`;
+  return trimmedNotes ? `${trimmedNotes} ${tag}` : tag;
 }
 
 export function ExpenseFormDialog({
@@ -85,7 +114,12 @@ export function ExpenseFormDialog({
   const [dateEdited, setDateEdited] = React.useState(false);
   const [splitType, setSplitType] = React.useState<SplitType>(editingExpense?.splitType ?? "equal");
   const [isFixedCost, setIsFixedCost] = React.useState(editingExpense?.isFixedCost ?? false);
-  const [notes, setNotes] = React.useState(editingExpense?.notes ?? "");
+  const parsedInitialNotes = React.useMemo(
+    () => extractUpiFromNotes(editingExpense?.notes),
+    [editingExpense?.notes]
+  );
+  const [notes, setNotes] = React.useState(parsedInitialNotes.cleanNotes);
+  const [upiId, setUpiId] = React.useState(parsedInitialNotes.upiId);
   const [overrideReason, setOverrideReason] = React.useState(
     editingExpense?.eligibilityOverrideReason ?? ""
   );
@@ -320,7 +354,7 @@ export function ExpenseFormDialog({
         expenseDate: expenseIso,
         splitType,
         isFixedCost,
-        notes,
+        notes: mergeNotesWithUpi(notes, upiId),
         participantIds: selectedParticipants,
         exactAllocations: splitType === "exact" ? splitPreview.allocations : undefined,
         overrideUserIds: overrideIds.filter((id) => selectedParticipants.includes(id)),
@@ -521,6 +555,36 @@ export function ExpenseFormDialog({
                 maxLength={1000}
               />
             </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="exp-upi"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                <span>UPI ID (Optional)</span>
+              </label>
+              {upiId.includes("@") && parsedAmount.ok && parsedAmount.amountMinor > 0 ? (
+                <a
+                  href={`upi://pay?pa=${encodeURIComponent(upiId.trim())}&pn=${encodeURIComponent(title.trim() || "TripSplit Expense")}&am=${encodeURIComponent(amountText.trim())}&cu=${encodeURIComponent(baseCurrency)}&tn=${encodeURIComponent(title.trim() || "TripSplit")}`}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  <span>Pay via UPI App</span>
+                </a>
+              ) : null}
+            </div>
+            <Input
+              id="exp-upi"
+              placeholder="e.g. friend@okaxis or merchant@ybl"
+              value={upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+              disabled={submitting}
+              maxLength={120}
+              className="mt-1.5 bg-white font-mono text-xs"
+            />
           </div>
 
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
