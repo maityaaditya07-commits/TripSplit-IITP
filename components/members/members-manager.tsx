@@ -10,6 +10,7 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Mail,
   RotateCcw,
   Shield,
   Trash2,
@@ -67,7 +68,12 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
   const [inviteEmail, setInviteEmail] = React.useState("");
   const [expiresInHours, setExpiresInHours] = React.useState(168);
   const [creatingInvite, setCreatingInvite] = React.useState(false);
-  const [generatedLink, setGeneratedLink] = React.useState<string | null>(null);
+  const [generatedInvite, setGeneratedInvite] = React.useState<{
+    url: string;
+    invitedEmail?: string;
+    emailSent?: boolean;
+    emailNote?: string;
+  } | null>(null);
   const [copiedLink, setCopiedLink] = React.useState(false);
   const [busyUserId, setBusyUserId] = React.useState<string | null>(null);
   const [confirmState, setConfirmState] = React.useState<ConfirmActionState>(null);
@@ -88,7 +94,12 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
         pushToast("error", res.message);
         return;
       }
-      setGeneratedLink(res.data.inviteUrl);
+      setGeneratedInvite({
+        url: res.data.inviteUrl,
+        invitedEmail: res.data.invitedEmail,
+        emailSent: res.data.emailSent,
+        emailNote: res.data.emailNote,
+      });
       setInviteEmail("");
       pushToast("success", res.message);
       router.refresh();
@@ -98,9 +109,9 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
   }
 
   async function handleCopyLink() {
-    if (!generatedLink) return;
+    if (!generatedInvite?.url) return;
     try {
-      await navigator.clipboard.writeText(generatedLink);
+      await navigator.clipboard.writeText(generatedInvite.url);
       setCopiedLink(true);
       pushToast("success", "Invitation link copied to clipboard.");
       window.setTimeout(() => setCopiedLink(false), 2500);
@@ -372,14 +383,15 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
                 <span>Invite Collaborators</span>
               </CardTitle>
               <CardDescription>
-                Generates a secure, single-use expiring link for joining this trip.
+                Enter your friend&apos;s email to send a pending invite—they will only be added to
+                the trip once they accept.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleCreateInvite} className="space-y-3.5">
                 <div className="space-y-1.5">
                   <label htmlFor="invite-email" className="text-xs font-medium text-slate-700">
-                    Restrict to Email (Optional)
+                    Friend&apos;s Email (Optional)
                   </label>
                   <Input
                     id="invite-email"
@@ -420,19 +432,22 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
                 </Button>
               </form>
 
-              {generatedLink ? (
+              {generatedInvite ? (
                 <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
                   <p className="text-xs font-semibold text-emerald-900">
-                    Single-Use Invitation Link Ready
+                    {generatedInvite.emailSent
+                      ? `Invitation Email Sent to ${generatedInvite.invitedEmail}`
+                      : "Single-Use Invitation Link Ready"}
                   </p>
                   <p className="text-[11px] text-emerald-800">
-                    Copy this link now—TripSplit does not store plaintext tokens and cannot display
-                    it again.
+                    {generatedInvite.emailSent
+                      ? "Your friend will stay pending until they open the email and accept."
+                      : "Copy this link now—TripSplit does not store plaintext tokens and cannot display it again."}
                   </p>
                   <div className="flex items-center gap-2">
                     <Input
                       readOnly
-                      value={generatedLink}
+                      value={generatedInvite.url}
                       aria-label="Generated invitation link"
                       className="h-9 bg-white font-mono text-xs"
                     />
@@ -451,6 +466,21 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
                       <span>{copiedLink ? "Copied" : "Copy"}</span>
                     </Button>
                   </div>
+                  {generatedInvite.invitedEmail && !generatedInvite.emailSent ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/70 pt-2">
+                      <span className="text-[11px] text-emerald-900/90">
+                        {generatedInvite.emailNote}
+                      </span>
+                      <a
+                        href={`mailto:${encodeURIComponent(generatedInvite.invitedEmail)}?subject=${encodeURIComponent(`Join "${data.tripName}" on TripSplit`)}&body=${encodeURIComponent(`Hey! Join our trip "${data.tripName}" on TripSplit using this invite link (you won't be added until you accept):\n\n${generatedInvite.url}`)}`}
+                      >
+                        <Button type="button" size="sm" variant="outline" className="gap-1.5">
+                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Send via Email App</span>
+                        </Button>
+                      </a>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </CardContent>

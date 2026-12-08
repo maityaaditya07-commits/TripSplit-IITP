@@ -7,6 +7,8 @@ if (typeof window !== "undefined") {
 const serverEnvSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().trim().optional().or(z.literal("")),
   GEMINI_API_KEY: z.string().trim().optional().or(z.literal("")),
+  RESEND_API_KEY: z.string().trim().optional().or(z.literal("")),
+  RESEND_FROM_EMAIL: z.string().trim().optional().or(z.literal("")),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -15,6 +17,8 @@ function parseServerEnv(): ServerEnv {
   const parsed = serverEnvSchema.safeParse({
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY || undefined,
+    RESEND_API_KEY: process.env.RESEND_API_KEY || undefined,
+    RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL || undefined,
   });
 
   if (!parsed.success) {
@@ -43,4 +47,8 @@ export function requireServiceRoleKey(): string {
 
 export function isGeminiConfigured(): boolean {
   return Boolean(serverEnv.GEMINI_API_KEY);
+}
+
+export function isResendConfigured(): boolean {
+  return Boolean(serverEnv.RESEND_API_KEY);
 }

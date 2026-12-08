@@ -1,10 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { publicEnv } from "@/lib/config/env";
+import { getAuthenticatedUser } from "@/lib/auth/authorization";
+import { getAppOrigin } from "@/lib/config/origin";
 import { mapDatabaseError } from "@/lib/errors/db-error";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createTripInviteFormSchema, revokeTripInviteSchema } from "@/lib/validations/members";
 import type { ActionResult } from "@/services/auth.service";
+import { sendTripInviteEmail } from "@/services/email.service";
+import {
+  type CheapestTripPlansResult,
+  findCheapestTripPlansService,
+} from "@/services/gemini-plans.service";
 import {
   acceptEmailInviteService,
   createTripInviteService,
@@ -81,11 +88,40 @@ export async function transitionTripStatusAction(input: {
   }
 }
 
+export async function findCheapestTripPlansAction(input: {
+  tripName?: string;
+  originName: string;
+  destinationName: string;
+  startDate: string;
+  endDate: string;
+  baseCurrency: string;
+}): Promise<ActionResult<CheapestTripPlansResult>> {
+  try {
+    const data = await findCheapestTripPlansService(input);
+    return {
+      ok: true,
+      message: "Cheapest online travel plans fetched.",
+      data,
+    };
+  } catch (err) {
+    const mapped = mapDatabaseError(err, "Unable to fetch cheapest travel plans.");
+    return { ok: false, message: mapped.message };
+  }
+}
+
 export async function createTripInviteAction(input: {
   tripId: string;
   inviteEmail?: string;
   expiresInHours?: number;
-}): Promise<ActionResult<{ inviteUrl: string; expiresAt: string }>> {
+}): Promise<
+  ActionResult<{
+    inviteUrl: string;
+    expiresAt: string;
+    invitedEmail?: string;
+    emailSent?: boolean;
+    emailNote?: string;
+  }>
+> {
   const parsed = createTripInviteFormSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -100,16 +136,59 @@ export async function createTripInviteAction(input: {
       inviteEmail: parsed.data.inviteEmail ?? null,
       expiresInHours: parsed.data.expiresInHours,
     });
-    const baseUrl = publicEnv.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+    const baseUrl = (await getAppOrigin()).replace(/\/$/, "");
     const inviteUrl = `${baseUrl}/invite/${rawToken}`;
+
+    let emailSent = false;
+    let emailNote: string | undefined;
+    const invitedEmail = parsed.data.inviteEmail?.trim() || undefined;
+
+    if (invitedEmail) {
+      const [user, supabase] = await Promise.all([
+        getAuthenticatedUser(),
+        createSupabaseServerClient(),
+      ]);
+      const { data: tripRow } = await supabase
+        .from("trips")
+        .select("name")
+        .eq("id", parsed.data.tripId)
+        .maybeSingle();
+
+      const inviterName =
+        (typeof user?.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
+        (typeof user?.user_metadata?.name === "string" && user.user_metadata.name) ||
+        user?.email ||
+        "A TripSplit member";
+      const tripName = tripRow?.name || "a TripSplit trip";
+
+      const emailResult = await sendTripInviteEmail({
+        toEmail: invitedEmail,
+        tripName,
+        inviterName,
+        inviteUrl,
+        expiresAt,
+      });
+
+      emailSent = emailResult.sent;
+      if (!emailResult.sent) {
+        emailNote =
+          emailResult.reason === "not_configured"
+            ? "Add RESEND_API_KEY in .env.local or Vercel to send automatic invite emails."
+            : emailResult.errorMessage || "Automatic email delivery failed; share the link below.";
+      }
+    }
 
     revalidatePath(`/trips/${parsed.data.tripId}/members`);
     revalidatePath(`/trips/${parsed.data.tripId}/overview`);
 
     return {
       ok: true,
-      message: "Invitation link created. Copy and share it securely.",
-      data: { inviteUrl, expiresAt },
+      message: invitedEmail
+        ? emailSent
+          ? `Invitation email sent to ${invitedEmail}. They will not be added until they accept.`
+          : "Pending invitation link created. Share it with your friend—they won't be added until they accept."
+        : "Invitation link created. Copy and share it securely.",
+      data: { inviteUrl, expiresAt, invitedEmail, emailSent, emailNote },
     };
   } catch (err) {
     const mapped = mapDatabaseError(err, "Unable to create invitation.");

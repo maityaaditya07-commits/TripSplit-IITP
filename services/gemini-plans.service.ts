@@ -1,0 +1,220 @@
+import { z } from "zod";
+import { requireAuthenticatedUser } from "@/lib/auth/authorization";
+import { isGeminiConfigured, serverEnv } from "@/lib/config/env.server";
+import { AppError } from "@/lib/errors/db-error";
+
+export const cheapestPlansInputSchema = z.object({
+  tripName: z.string().trim().max(120).optional(),
+  originName: z.string().trim().min(2, "Enter a starting city or origin.").max(120),
+  destinationName: z.string().trim().min(2, "Enter a destination city or region.").max(120),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be YYYY-MM-DD."),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date must be YYYY-MM-DD."),
+  baseCurrency: z.string().trim().min(3).max(6).default("INR"),
+});
+
+export interface CheapestTransportOption {
+  mode: string;
+  providerOrRoute: string;
+  estimatedPrice: string;
+  tip: string;
+}
+
+export interface CheapestStayOption {
+  type: string;
+  areaOrExample: string;
+  estimatedPricePerNight: string;
+  tip: string;
+}
+
+export interface GroundedPlanSource {
+  title: string;
+  url: string;
+}
+
+export interface CheapestTripPlansResult {
+  summary: string;
+  estimatedBudgetPerPerson: string;
+  transportOptions: CheapestTransportOption[];
+  stayOptions: CheapestStayOption[];
+  savingTips: string[];
+  sources: GroundedPlanSource[];
+  groundedWithSearch: boolean;
+}
+
+const geminiJsonSchema = z.object({
+  summary: z.string().min(1),
+  estimatedBudgetPerPerson: z.string().min(1),
+  transportOptions: z
+    .array(
+      z.object({
+        mode: z.string().min(1),
+        providerOrRoute: z.string().min(1),
+        estimatedPrice: z.string().min(1),
+        tip: z.string().default(""),
+      })
+    )
+    .default([]),
+  stayOptions: z
+    .array(
+      z.object({
+        type: z.string().min(1),
+        areaOrExample: z.string().min(1),
+        estimatedPricePerNight: z.string().min(1),
+        tip: z.string().default(""),
+      })
+    )
+    .default([]),
+  savingTips: z.array(z.string().min(1)).default([]),
+});
+
+interface GeminiApiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+    groundingMetadata?: {
+      groundingChunks?: Array<{
+        web?: {
+          uri?: string;
+          title?: string;
+        };
+      }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+  };
+}
+
+function extractJsonObject(rawText: string): string {
+  const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = (fenced?.[1] ?? rawText).trim();
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    return candidate.slice(start, end + 1);
+  }
+  return candidate;
+}
+
+async function callGeminiApi(
+  apiKey: string,
+  prompt: string,
+  useSearchGrounding: boolean
+): Promise<GeminiApiResponse> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const body: Record<string, unknown> = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 1400,
+    },
+  };
+
+  if (useSearchGrounding) {
+    body.tools = [{ google_search: {} }];
+  }
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(20_000),
+  });
+
+  const payload = (await res.json()) as GeminiApiResponse;
+  if (!res.ok) {
+    throw new Error(payload.error?.message || `Gemini API returned status ${res.status}.`);
+  }
+  return payload;
+}
+
+export async function findCheapestTripPlansService(
+  input: z.input<typeof cheapestPlansInputSchema>
+): Promise<CheapestTripPlansResult> {
+  await requireAuthenticatedUser();
+  const parsed = cheapestPlansInputSchema.parse(input);
+
+  if (!isGeminiConfigured() || !serverEnv.GEMINI_API_KEY) {
+    throw new AppError(
+      "CONFIG_MISSING",
+      "Gemini is not configured yet. Add GEMINI_API_KEY in .env.local or Vercel Environment Variables to fetch cheapest plans online.",
+      503
+    );
+  }
+
+  const prompt = [
+    `Find the cheapest travel plans currently available online for this trip:`,
+    `- Trip: ${parsed.tripName || `${parsed.originName} to ${parsed.destinationName}`}`,
+    `- Origin: ${parsed.originName}`,
+    `- Destination: ${parsed.destinationName}`,
+    `- Dates: ${parsed.startDate} to ${parsed.endDate}`,
+    `- Preferred currency: ${parsed.baseCurrency}`,
+    ``,
+    `Return ONLY valid JSON (no markdown commentary outside JSON) matching this exact structure:`,
+    `{`,
+    `  "summary": "1-2 sentence overview of the cheapest way to do this trip",`,
+    `  "estimatedBudgetPerPerson": "e.g. INR 12,000 - 18,000 (excluding food)",`,
+    `  "transportOptions": [`,
+    `    { "mode": "Train / Bus / Flight", "providerOrRoute": "e.g. IndiGo / IRCTC / RedBus", "estimatedPrice": "price range in ${parsed.baseCurrency}", "tip": "booking tip" }`,
+    `  ],`,
+    `  "stayOptions": [`,
+    `    { "type": "Hostel / Budget Hotel / Homestay", "areaOrExample": "neighborhood or chain", "estimatedPricePerNight": "price range in ${parsed.baseCurrency}", "tip": "booking tip" }`,
+    `  ],`,
+    `  "savingTips": ["short practical tip 1", "short practical tip 2", "short practical tip 3"]`,
+    `}`,
+    `Provide 3 transportOptions, 3 stayOptions, and 3 savingTips. Be realistic and concise.`,
+  ].join("\n");
+
+  let response: GeminiApiResponse;
+  let groundedWithSearch = true;
+
+  try {
+    response = await callGeminiApi(serverEnv.GEMINI_API_KEY, prompt, true);
+  } catch {
+    // Fallback without google_search tool if grounding is not enabled on the project/key.
+    groundedWithSearch = false;
+    response = await callGeminiApi(serverEnv.GEMINI_API_KEY, prompt, false);
+  }
+
+  const rawText = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  if (!rawText.trim()) {
+    throw new AppError("INTERNAL_ERROR", "Gemini returned an empty response. Try again.", 502);
+  }
+
+  let parsedJson: z.infer<typeof geminiJsonSchema>;
+  try {
+    const jsonString = extractJsonObject(rawText);
+    parsedJson = geminiJsonSchema.parse(JSON.parse(jsonString));
+  } catch {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Could not parse cheapest plan suggestions from Gemini. Please try again.",
+      502
+    );
+  }
+
+  const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const seenUrls = new Set<string>();
+  const sources: GroundedPlanSource[] = [];
+  for (const chunk of rawChunks) {
+    const uri = chunk.web?.uri?.trim();
+    if (!uri || seenUrls.has(uri)) continue;
+    seenUrls.add(uri);
+    sources.push({
+      title: chunk.web?.title?.trim() || uri,
+      url: uri,
+    });
+    if (sources.length >= 6) break;
+  }
+
+  return {
+    summary: parsedJson.summary,
+    estimatedBudgetPerPerson: parsedJson.estimatedBudgetPerPerson,
+    transportOptions: parsedJson.transportOptions.slice(0, 4),
+    stayOptions: parsedJson.stayOptions.slice(0, 4),
+    savingTips: parsedJson.savingTips.slice(0, 4),
+    sources,
+    groundedWithSearch: groundedWithSearch && sources.length > 0,
+  };
+}
