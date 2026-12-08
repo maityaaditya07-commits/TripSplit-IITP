@@ -39,32 +39,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { minorToEditableMajorString, parseMajorAmountToMinor } from "@/engines/money";
-import { cn, formatMinorCurrency } from "@/lib/utils";
+import { cn, formatDateTime, formatMinorCurrency, getInitials } from "@/lib/utils";
 import type {
   SettlementRecordItem,
   TripSettlementsWorkspaceData,
 } from "@/services/settlements.service";
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || "TM";
-}
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
-}
 
 function generateIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {

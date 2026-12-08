@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatMinorCurrency } from "@/lib/utils";
+import { formatMinorCurrency, getInitials } from "@/lib/utils";
 import { getTripOverviewService } from "@/services/trips.service";
 
 export const metadata: Metadata = {
@@ -18,14 +18,6 @@ export const metadata: Metadata = {
 };
 
 export const instant = false;
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase() || "TM";
-}
 
 async function TripOverviewContent({
   paramsPromise,

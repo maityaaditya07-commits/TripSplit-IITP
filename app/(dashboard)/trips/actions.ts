@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateTripWorkspace } from "@/lib/actions/revalidate";
 import { parseMajorAmountToMinor } from "@/engines/money";
 import { getAuthenticatedUser, requireAuthenticatedUser } from "@/lib/auth/authorization";
 import { getAppOrigin } from "@/lib/config/origin";
@@ -174,11 +175,7 @@ export async function recordPlannedBookingExpenseAction(input: {
       participantIds,
     });
 
-    revalidatePath(`/trips/${input.tripId}/expenses`);
-    revalidatePath(`/trips/${input.tripId}/balances`);
-    revalidatePath(`/trips/${input.tripId}/settlements`);
-    revalidatePath(`/trips/${input.tripId}/analytics`);
-    revalidatePath(`/trips/${input.tripId}/overview`);
+    revalidateTripWorkspace(input.tripId);
 
     return {
       ok: true,

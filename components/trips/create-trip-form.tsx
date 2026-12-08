@@ -6,15 +6,11 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
-  BedDouble,
   Calendar,
   CheckCircle2,
   Coins,
-  ExternalLink,
   Loader2,
   MapPin,
-  Plane,
-  RefreshCw,
   Sparkles,
 } from "lucide-react";
 import {
@@ -24,6 +20,7 @@ import {
 } from "@/app/(dashboard)/trips/actions";
 import { StageNotice } from "@/components/shared/stage-notice";
 import { useToast } from "@/components/shared/toast-provider";
+import { CheapestPlansPanel } from "@/components/trips/cheapest-plans-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -429,297 +426,25 @@ export function CreateTripForm({
           </CardContent>
         </Card>
 
-        <Card className="min-w-0 lg:col-span-5">
-          <CardHeader>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <CardTitle className="inline-flex items-center gap-2 text-base">
-                  <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
-                  <span>Cheapest Plans Online</span>
-                </CardTitle>
-                <CardDescription>
-                  Powered by Gemini — shows budget transport, stays, and saving tips as soon as you
-                  plan your trip.
-                </CardDescription>
-              </div>
-              {cheapestPlans ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={plansLoading}
-                  onClick={handlePreviewPlans}
-                  aria-label="Refresh cheapest plans"
-                  className="shrink-0"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${plansLoading ? "animate-spin" : ""}`}
-                    aria-hidden="true"
-                  />
-                </Button>
-              ) : null}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {plansLoading ? (
-              <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-xs text-blue-900">
-                <div className="flex items-center gap-2 font-medium">
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" aria-hidden="true" />
-                  <span>Searching cheapest online travel &amp; stay plans with Gemini...</span>
-                </div>
-                <p className="text-blue-700/80">
-                  Comparing routes and budget stays for {originName || "your origin"} →{" "}
-                  {destinationName || "your destination"}.
-                </p>
-              </div>
-            ) : plansError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
-              >
-                <AlertCircle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
-                  aria-hidden="true"
-                />
-                <span>{plansError}</span>
-              </div>
-            ) : cheapestPlans ? (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                  <p className="font-medium text-slate-900">{cheapestPlans.summary}</p>
-                  <p className="mt-1.5 font-semibold text-emerald-700">
-                    Estimated Budget / Person: {cheapestPlans.estimatedBudgetPerPerson}
-                  </p>
-                </div>
-
-                {cheapestPlans.transportOptions.length > 0 ? (
-                  <div className="space-y-2">
-                    <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      <Plane className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                      <span>Cheapest Transport</span>
-                    </h3>
-                    <ul className="space-y-2">
-                      {cheapestPlans.transportOptions.map((opt, idx) => {
-                        const itemKey = `t-${idx}`;
-                        const isLogged = Boolean(loggedKeys[itemKey]);
-                        const isBusy = loggingKey === itemKey;
-                        return (
-                          <li
-                            key={`${opt.mode}-${opt.providerOrRoute}-${idx}`}
-                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-slate-900">
-                                {opt.mode} · {opt.providerOrRoute}
-                              </span>
-                              <span className="shrink-0 font-mono font-semibold text-emerald-700">
-                                {opt.estimatedPrice}
-                              </span>
-                            </div>
-                            {opt.tip ? <p className="text-slate-600">{opt.tip}</p> : null}
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                              <a
-                                href={opt.bookingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                              >
-                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                <span>Open Booking Page</span>
-                              </a>
-                              {isLogged ? (
-                                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-                                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                                  <span>Logged to Expenses</span>
-                                </span>
-                              ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <Input
-                                    type="text"
-                                    inputMode="decimal"
-                                    aria-label={`Amount for ${opt.mode}`}
-                                    placeholder={baseCurrency}
-                                    value={bookingAmounts[itemKey] ?? ""}
-                                    onChange={(e) =>
-                                      setBookingAmounts((prev) => ({
-                                        ...prev,
-                                        [itemKey]: e.target.value,
-                                      }))
-                                    }
-                                    className="h-7 w-20 px-2 font-mono text-[11px]"
-                                  />
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={isBusy}
-                                    onClick={() =>
-                                      handleBookAndLog({
-                                        key: itemKey,
-                                        title: `${opt.mode}: ${opt.providerOrRoute}`,
-                                        category: "transport",
-                                        bookingUrl: opt.bookingUrl,
-                                        description: `${originName} → ${destinationName}`,
-                                      })
-                                    }
-                                    className="h-7 px-2 text-[11px]"
-                                  >
-                                    {isBusy ? (
-                                      <Loader2
-                                        className="h-3 w-3 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <span>Book &amp; Log</span>
-                                    )}
-                                  </Button>
-                                </div>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {cheapestPlans.stayOptions.length > 0 ? (
-                  <div className="space-y-2">
-                    <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      <BedDouble className="h-3.5 w-3.5 text-violet-600" aria-hidden="true" />
-                      <span>Budget Stays</span>
-                    </h3>
-                    <ul className="space-y-2">
-                      {cheapestPlans.stayOptions.map((stay, idx) => {
-                        const itemKey = `s-${idx}`;
-                        const isLogged = Boolean(loggedKeys[itemKey]);
-                        const isBusy = loggingKey === itemKey;
-                        return (
-                          <li
-                            key={`${stay.type}-${stay.areaOrExample}-${idx}`}
-                            className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-slate-900">
-                                {stay.type} · {stay.areaOrExample}
-                              </span>
-                              <span className="shrink-0 font-mono font-semibold text-emerald-700">
-                                {stay.estimatedPricePerNight}
-                              </span>
-                            </div>
-                            {stay.tip ? <p className="text-slate-600">{stay.tip}</p> : null}
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                              <a
-                                href={stay.bookingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                              >
-                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                <span>Open Booking Page</span>
-                              </a>
-                              {isLogged ? (
-                                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-                                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                                  <span>Logged to Expenses</span>
-                                </span>
-                              ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <Input
-                                    type="text"
-                                    inputMode="decimal"
-                                    aria-label={`Amount for ${stay.type}`}
-                                    placeholder={baseCurrency}
-                                    value={bookingAmounts[itemKey] ?? ""}
-                                    onChange={(e) =>
-                                      setBookingAmounts((prev) => ({
-                                        ...prev,
-                                        [itemKey]: e.target.value,
-                                      }))
-                                    }
-                                    className="h-7 w-20 px-2 font-mono text-[11px]"
-                                  />
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={isBusy}
-                                    onClick={() =>
-                                      handleBookAndLog({
-                                        key: itemKey,
-                                        title: `${stay.type}: ${stay.areaOrExample}`,
-                                        category: "accommodation",
-                                        bookingUrl: stay.bookingUrl,
-                                        description: `Stay in ${destinationName}`,
-                                      })
-                                    }
-                                    className="h-7 px-2 text-[11px]"
-                                  >
-                                    {isBusy ? (
-                                      <Loader2
-                                        className="h-3 w-3 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    ) : (
-                                      <span>Book &amp; Log</span>
-                                    )}
-                                  </Button>
-                                </div>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {cheapestPlans.savingTips.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <h3 className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      Money-Saving Tips
-                    </h3>
-                    <ul className="list-disc space-y-1 pl-4 text-slate-700">
-                      {cheapestPlans.savingTips.map((tip, idx) => (
-                        <li key={idx}>{tip}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {cheapestPlans.sources.length > 0 ? (
-                  <div className="border-t border-slate-100 pt-2.5">
-                    <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                      Web Sources
-                    </p>
-                    <ul className="space-y-1">
-                      {cheapestPlans.sources.map((src) => (
-                        <li key={src.url}>
-                          <a
-                            href={src.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-blue-600 hover:underline"
-                          >
-                            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span className="truncate">{src.title}</span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-xs text-slate-600">
-                Fill in your Origin, Destination, and Dates, then click{" "}
-                <span className="font-semibold text-slate-800">Plan Trip</span> (or{" "}
-                <span className="font-semibold text-slate-800">Preview Cheapest Plans</span>) to see
-                the cheapest online transport and stay options right here.
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <CheapestPlansPanel
+          originName={originName}
+          destinationName={destinationName}
+          baseCurrency={baseCurrency}
+          plansLoading={plansLoading}
+          plansError={plansError}
+          cheapestPlans={cheapestPlans}
+          bookingAmounts={bookingAmounts}
+          loggingKey={loggingKey}
+          loggedKeys={loggedKeys}
+          onRefresh={handlePreviewPlans}
+          onAmountChange={(key, value) =>
+            setBookingAmounts((prev) => ({
+              ...prev,
+              [key]: value,
+            }))
+          }
+          onBookAndLog={handleBookAndLog}
+        />
       </div>
     </div>
   );

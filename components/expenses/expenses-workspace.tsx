@@ -8,21 +8,17 @@ import {
   ChevronDown,
   ChevronUp,
   Filter,
-  Loader2,
   Pencil,
   Plus,
   Receipt,
   Search,
   ShieldAlert,
-  Smartphone,
   UserCheck,
 } from "lucide-react";
-import {
-  createExpenseAction,
-  voidExpenseAction,
-} from "@/app/(dashboard)/trips/[tripId]/expenses/actions";
+import { voidExpenseAction } from "@/app/(dashboard)/trips/[tripId]/expenses/actions";
 import { ExpenseCategoryBadge } from "@/components/expenses/expense-category-badge";
 import { ExpenseFormDialog } from "@/components/expenses/expense-form-dialog";
+import { QuickUpiExpenseCard } from "@/components/expenses/quick-upi-expense-card";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useToast } from "@/components/shared/toast-provider";
@@ -30,24 +26,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { isUserEligibleInPeriods } from "@/engines/membership-eligibility";
-import { parseMajorAmountToMinor } from "@/engines/money";
 import { EXPENSE_CATEGORIES } from "@/lib/constants/trip";
-import { cn, formatMinorCurrency } from "@/lib/utils";
+import { cn, formatDateTime, formatMinorCurrency } from "@/lib/utils";
 import type { ExpenseListItem, TripExpensesWorkspaceData } from "@/services/expenses.service";
-import type { ExpenseCategory } from "@/types";
-
-function formatExpenseTimestamp(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
-}
 
 export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData }) {
   const router = useRouter();
@@ -62,57 +43,6 @@ export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData })
   const [voiding, setVoiding] = React.useState(false);
 
   const [searchText, setSearchText] = React.useState(searchParams.get("search") ?? "");
-  const [upiPayee, setUpiPayee] = React.useState("");
-  const [upiAmount, setUpiAmount] = React.useState("");
-  const [upiTitle, setUpiTitle] = React.useState("");
-  const [loggingUpi, setLoggingUpi] = React.useState(false);
-
-  async function handleQuickUpiSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!data.canCreateExpense || loggingUpi) return;
-
-    const trimmedPayee = upiPayee.trim();
-    const trimmedTitle = upiTitle.trim() || (trimmedPayee ? `UPI: ${trimmedPayee}` : "UPI Payment");
-
-    const parsed = parseMajorAmountToMinor(upiAmount, data.baseCurrency);
-    if (!parsed.ok || parsed.amountMinor <= 0) {
-      pushToast("error", parsed.ok ? "Enter an amount greater than zero." : parsed.error);
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    const eligibleIds = data.members
-      .filter((m) => isUserEligibleInPeriods(m.periods, data.tripId, m.userId, nowIso))
-      .map((m) => m.userId);
-    const participantIds = eligibleIds.length > 0 ? eligibleIds : [data.currentUserId];
-
-    setLoggingUpi(true);
-    try {
-      const res = await createExpenseAction({
-        tripId: data.tripId,
-        title: trimmedTitle.slice(0, 160),
-        description: trimmedPayee ? `Paid via UPI to ${trimmedPayee}` : "Paid via UPI",
-        category: "miscellaneous" as ExpenseCategory,
-        amountMinor: parsed.amountMinor,
-        currency: data.baseCurrency,
-        paidBy: data.currentUserId,
-        expenseDate: nowIso,
-        splitType: "equal",
-        isFixedCost: false,
-        notes: trimmedPayee ? `[UPI: ${trimmedPayee}]` : "[UPI]",
-        participantIds,
-      });
-      pushToast(res.ok ? "success" : "error", res.message);
-      if (res.ok) {
-        setUpiPayee("");
-        setUpiAmount("");
-        setUpiTitle("");
-        router.refresh();
-      }
-    } finally {
-      setLoggingUpi(false);
-    }
-  }
 
   function applyFilterParam(updates: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -221,62 +151,12 @@ export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData })
 
       {/* Quick UPI Expense */}
       {data.canCreateExpense ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="inline-flex items-center gap-2 text-sm">
-              <Smartphone className="h-4 w-4 text-blue-600" aria-hidden="true" />
-              <span>Quick UPI Expense</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Log a UPI payment in one step—splits equally across active members and updates
-              Analytics.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleQuickUpiSubmit} className="grid gap-2.5 sm:grid-cols-12">
-              <Input
-                placeholder="UPI ID (optional, e.g. friend@ybl)"
-                aria-label="UPI ID"
-                value={upiPayee}
-                onChange={(e) => setUpiPayee(e.target.value)}
-                disabled={loggingUpi}
-                className="h-9 font-mono text-xs sm:col-span-4"
-              />
-              <Input
-                type="text"
-                inputMode="decimal"
-                placeholder={`Amount (${data.baseCurrency})`}
-                aria-label="UPI amount"
-                value={upiAmount}
-                onChange={(e) => setUpiAmount(e.target.value)}
-                disabled={loggingUpi}
-                className="h-9 font-mono text-xs sm:col-span-2"
-                required
-              />
-              <Input
-                placeholder="For (e.g. Cab, Dinner)"
-                aria-label="UPI payment title"
-                value={upiTitle}
-                onChange={(e) => setUpiTitle(e.target.value)}
-                disabled={loggingUpi}
-                className="h-9 text-xs sm:col-span-4"
-                required
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={loggingUpi}
-                className="h-9 text-xs sm:col-span-2"
-              >
-                {loggingUpi ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <span>Add Expense</span>
-                )}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <QuickUpiExpenseCard
+          tripId={data.tripId}
+          baseCurrency={data.baseCurrency}
+          currentUserId={data.currentUserId}
+          members={data.members}
+        />
       ) : null}
 
       {/* Filter & Search Bar */}
@@ -484,7 +364,7 @@ export function ExpensesWorkspace({ data }: { data: TripExpensesWorkspaceData })
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                          <span>{formatExpenseTimestamp(expense.expenseDate)}</span>
+                          <span>{formatDateTime(expense.expenseDate)}</span>
                         </span>
                         <span>
                           Split across {expense.splits.length}{" "}

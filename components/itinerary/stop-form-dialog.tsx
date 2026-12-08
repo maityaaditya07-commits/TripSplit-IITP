@@ -11,16 +11,9 @@ import { DialogMotion } from "@/components/motion/primitives";
 import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { toDateTimeLocalValue } from "@/lib/utils";
 import type { GeocodingCandidate } from "@/services/geocoding.provider";
 import type { ItineraryStopItem } from "@/services/itinerary.service";
-
-function toDateTimeLocalValue(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export function StopFormDialog({
   open,

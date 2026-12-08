@@ -6,17 +6,8 @@ import { TripStatusBadge } from "@/components/trips/trip-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatShortDate } from "@/lib/utils";
 import type { TripSummaryCard } from "@/services/trips.service";
-
-function formatShortDate(isoDate: string): string {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(date);
-}
 
 export function TripCard({ trip }: { trip: TripSummaryCard }) {
   return (

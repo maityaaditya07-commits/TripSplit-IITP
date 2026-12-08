@@ -22,6 +22,7 @@ import { useToast } from "@/components/shared/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TRANSPORT_MODES } from "@/lib/constants/trip";
+import { toDateTimeLocalValue } from "@/lib/utils";
 import type { ItineraryLegItem } from "@/services/itinerary.service";
 import type { TransportMode } from "@/types";
 
@@ -46,14 +47,6 @@ function TransportModeIcon({ mode }: { mode: TransportMode }) {
     default:
       return <Compass className={cls} aria-hidden="true" />;
   }
-}
-
-function toDateTimeLocalValue(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export function LegConnector({

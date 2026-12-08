@@ -23,16 +23,9 @@ import { calculateExpenseSplit, FinancialSplitError } from "@/engines/expense-sp
 import { isUserEligibleInPeriods } from "@/engines/membership-eligibility";
 import { minorToEditableMajorString, parseMajorAmountToMinor } from "@/engines/money";
 import { EXPENSE_CATEGORIES } from "@/lib/constants/trip";
-import { formatMinorCurrency } from "@/lib/utils";
+import { formatMinorCurrency, toDateTimeLocalValue } from "@/lib/utils";
 import type { ExpenseListItem, ExpenseMemberOption } from "@/services/expenses.service";
 import type { ExpenseCategory, MemberRole, SplitType } from "@/types";
-
-function toDateTimeLocalValue(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
 
 export function resolveExpenseIsoTimestamp(
   initialIso: string,
@@ -109,7 +102,7 @@ export function ExpenseFormDialog({
   );
   const [paidBy, setPaidBy] = React.useState(editingExpense?.paidBy ?? currentUserId);
   const [expenseDateLocal, setExpenseDateLocal] = React.useState(() =>
-    toDateTimeLocalValue(initialExpenseIso)
+    toDateTimeLocalValue(initialExpenseIso, true)
   );
   const [dateEdited, setDateEdited] = React.useState(false);
   const [splitType, setSplitType] = React.useState<SplitType>(editingExpense?.splitType ?? "equal");
