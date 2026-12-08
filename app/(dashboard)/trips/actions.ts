@@ -242,8 +242,9 @@ export async function createTripInviteAction(input: {
       if (!emailResult.sent) {
         emailNote =
           emailResult.reason === "not_configured"
-            ? "Add SENDGRID_API_KEY + SENDGRID_FROM_EMAIL (Twilio SendGrid) or RESEND_API_KEY in .env.local or Vercel to send automatic invite emails."
-            : emailResult.errorMessage || "Automatic email delivery failed; share the link below.";
+            ? `Click "Send Email" below to email ${invitedEmail}, or copy the invite link.`
+            : emailResult.errorMessage ||
+              "Automatic email failed; click Send Email or copy the link.";
       }
     }
 

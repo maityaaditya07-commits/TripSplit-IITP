@@ -474,9 +474,9 @@ export function MembersManager({ data }: { data: TripMembersWorkspaceData }) {
                       <a
                         href={`mailto:${encodeURIComponent(generatedInvite.invitedEmail)}?subject=${encodeURIComponent(`Join "${data.tripName}" on TripSplit`)}&body=${encodeURIComponent(`Hey! Join our trip "${data.tripName}" on TripSplit using this invite link (you won't be added until you accept):\n\n${generatedInvite.url}`)}`}
                       >
-                        <Button type="button" size="sm" variant="outline" className="gap-1.5">
+                        <Button type="button" size="sm" className="gap-1.5">
                           <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Send via Email App</span>
+                          <span>Send Email</span>
                         </Button>
                       </a>
                     </div>
