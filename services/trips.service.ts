@@ -328,17 +328,23 @@ export async function getDashboardDataService(): Promise<DashboardSnapshot> {
     participatingTrips: trips.filter((t) => !t.isOwner && t.myStatus === "active").length,
   };
 
-  const pendingInvites: PendingInviteCard[] = (pendingInviteRows ?? []).map((inv) => ({
-    inviteId: inv.invite_id,
-    tripId: inv.trip_id,
-    tripName: inv.trip_name,
-    originName: inv.origin_name,
-    destinationName: inv.destination_name,
-    startDate: inv.start_date,
-    endDate: inv.end_date,
-    expiresAt: inv.expires_at,
-    invitedByName: inv.invited_by_name,
-  }));
+  const activeMemberTripIds = new Set(
+    trips.filter((t) => t.myStatus === "active").map((t) => t.id)
+  );
+
+  const pendingInvites: PendingInviteCard[] = (pendingInviteRows ?? [])
+    .filter((inv) => !activeMemberTripIds.has(inv.trip_id))
+    .map((inv) => ({
+      inviteId: inv.invite_id,
+      tripId: inv.trip_id,
+      tripName: inv.trip_name,
+      originName: inv.origin_name,
+      destinationName: inv.destination_name,
+      startDate: inv.start_date,
+      endDate: inv.end_date,
+      expiresAt: inv.expires_at,
+      invitedByName: inv.invited_by_name,
+    }));
 
   return {
     configured: true,

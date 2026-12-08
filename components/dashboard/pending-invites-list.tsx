@@ -12,8 +12,11 @@ export function PendingInvitesList({ invites }: { invites: ReadonlyArray<Pending
   const router = useRouter();
   const { pushToast } = useToast();
   const [acceptingId, setAcceptingId] = React.useState<string | null>(null);
+  const [dismissedIds, setDismissedIds] = React.useState<string[]>([]);
 
-  if (invites.length === 0) {
+  const visibleInvites = invites.filter((inv) => !dismissedIds.includes(inv.inviteId));
+
+  if (visibleInvites.length === 0) {
     return null;
   }
 
@@ -23,9 +26,15 @@ export function PendingInvitesList({ invites }: { invites: ReadonlyArray<Pending
     try {
       const res = await acceptEmailInviteAction(inviteId);
       if (!res.ok || !res.data?.tripId) {
+        if (res.message.toLowerCase().includes("already an active member")) {
+          setDismissedIds((prev) => [...prev, inviteId]);
+          router.refresh();
+          return;
+        }
         pushToast("error", res.message);
         return;
       }
+      setDismissedIds((prev) => [...prev, inviteId]);
       pushToast("success", res.message);
       router.push(`/trips/${res.data.tripId}/overview`);
       router.refresh();
@@ -35,20 +44,20 @@ export function PendingInvitesList({ invites }: { invites: ReadonlyArray<Pending
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-blue-200/80 bg-blue-50/55 p-4 backdrop-blur-md sm:p-5">
+    <div className="space-y-3 rounded-xl border border-blue-200/80 bg-blue-50/60 p-4 sm:p-5">
       <div className="flex items-center gap-2">
         <Mail className="h-4 w-4 text-blue-600" aria-hidden="true" />
         <h2 className="text-sm font-semibold text-zinc-950">
-          Pending Trip Invitations ({invites.length})
+          Pending Trip Invitations ({visibleInvites.length})
         </h2>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        {invites.map((invite) => {
+        {visibleInvites.map((invite) => {
           const busy = acceptingId === invite.inviteId;
           return (
             <div
               key={invite.inviteId}
-              className="flex flex-col justify-between gap-3 rounded-2xl border border-white/85 bg-white/85 p-3.5 shadow-xs backdrop-blur-sm sm:flex-row sm:items-center"
+              className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs sm:flex-row sm:items-center"
             >
               <div className="min-w-0 space-y-1">
                 <p className="truncate text-sm font-semibold text-zinc-950">{invite.tripName}</p>
