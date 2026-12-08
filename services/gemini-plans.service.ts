@@ -105,24 +105,59 @@ function buildTransportBookingUrl(params: {
   startDate: string;
 }): string {
   const modeLower = params.mode.toLowerCase();
+  const providerLower = params.providerOrRoute.toLowerCase();
+
+  if (providerLower.includes("goibibo")) {
+    if (modeLower.includes("train") || modeLower.includes("rail")) {
+      return "https://www.goibibo.com/trains/";
+    }
+    if (modeLower.includes("bus")) {
+      return "https://www.goibibo.com/bus/";
+    }
+    return "https://www.goibibo.com/flights/";
+  }
+
+  if (providerLower.includes("makemytrip") || providerLower.includes("mmt")) {
+    if (modeLower.includes("train") || modeLower.includes("rail")) {
+      return "https://www.makemytrip.com/railways/";
+    }
+    if (modeLower.includes("bus")) {
+      return "https://www.makemytrip.com/bus-tickets/";
+    }
+    return "https://www.makemytrip.com/flights/";
+  }
+
+  if (providerLower.includes("indigo")) {
+    return "https://www.goindigo.in/";
+  }
+  if (providerLower.includes("air india")) {
+    return "https://www.airindia.com/";
+  }
+  if (providerLower.includes("akasa")) {
+    return "https://www.akasaair.com/";
+  }
+  if (providerLower.includes("spicejet")) {
+    return "https://www.spicejet.com/";
+  }
+  if (providerLower.includes("skyscanner")) {
+    return "https://www.skyscanner.co.in/transport/flights/";
+  }
+
   if (modeLower.includes("flight") || modeLower.includes("air")) {
-    return `https://www.google.com/travel/flights?q=${encodeURIComponent(
-      `Flights from ${params.originName} to ${params.destinationName} on ${params.startDate}`
-    )}`;
+    return "https://www.makemytrip.com/flights/";
   }
-  if (modeLower.includes("bus")) {
-    return `https://www.google.com/search?q=${encodeURIComponent(
-      `Book ${params.providerOrRoute} bus ${params.originName} to ${params.destinationName} ${params.startDate}`
-    )}`;
+  if (modeLower.includes("bus") || providerLower.includes("redbus")) {
+    return "https://www.redbus.in/";
   }
-  if (modeLower.includes("train") || modeLower.includes("rail")) {
-    return `https://www.google.com/search?q=${encodeURIComponent(
-      `Book ${params.providerOrRoute} train ${params.originName} to ${params.destinationName} ${params.startDate}`
-    )}`;
+  if (
+    modeLower.includes("train") ||
+    modeLower.includes("rail") ||
+    providerLower.includes("irctc")
+  ) {
+    return "https://www.irctc.co.in/nget/train-search";
   }
-  return `https://www.google.com/search?q=${encodeURIComponent(
-    `Book ${params.mode} ${params.providerOrRoute} ${params.originName} to ${params.destinationName} ${params.startDate}`
-  )}`;
+
+  return "https://www.goibibo.com/";
 }
 
 function buildStayBookingUrl(params: {
@@ -132,6 +167,23 @@ function buildStayBookingUrl(params: {
   startDate: string;
   endDate: string;
 }): string {
+  const combined = `${params.type} ${params.areaOrExample}`.toLowerCase();
+  if (combined.includes("zostel")) {
+    return "https://www.zostel.com/";
+  }
+  if (combined.includes("hostelworld")) {
+    return "https://www.hostelworld.com/";
+  }
+  if (combined.includes("goibibo")) {
+    return "https://www.goibibo.com/hotels/";
+  }
+  if (combined.includes("makemytrip") || combined.includes("mmt")) {
+    return "https://www.makemytrip.com/hotels/";
+  }
+  if (combined.includes("oyo")) {
+    return "https://www.oyorooms.com/";
+  }
+
   const query = `${params.areaOrExample}, ${params.destinationName}`;
   return `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(query)}&checkin=${encodeURIComponent(params.startDate)}&checkout=${encodeURIComponent(params.endDate)}`;
 }
@@ -200,7 +252,7 @@ export async function findCheapestTripPlansService(
   }
 
   const prompt = [
-    `Find the cheapest travel plans currently available online for this trip:`,
+    `Suggest realistic budget travel plans for this trip using real booking platforms (MakeMyTrip, Goibibo, IRCTC, RedBus, Skyscanner, Booking.com, Zostel, Hostelworld, or official airline/hotel websites — never generic search engines):`,
     `- Trip: ${parsed.tripName || `${parsed.originName} to ${parsed.destinationName}`}`,
     `- Origin: ${parsed.originName}`,
     `- Destination: ${parsed.destinationName}`,
@@ -209,17 +261,17 @@ export async function findCheapestTripPlansService(
     ``,
     `Return ONLY valid JSON (no markdown commentary outside JSON) matching this exact structure:`,
     `{`,
-    `  "summary": "1-2 sentence overview of the cheapest way to do this trip",`,
-    `  "estimatedBudgetPerPerson": "e.g. INR 12,000 - 18,000 (excluding food)",`,
+    `  "summary": "1-2 sentence overview noting these are estimated fares to verify live on Goibibo/MakeMyTrip/IRCTC/Booking.com",`,
+    `  "estimatedBudgetPerPerson": "realistic range in ${parsed.baseCurrency} (excluding food)",`,
     `  "transportOptions": [`,
-    `    { "mode": "Train / Bus / Flight", "providerOrRoute": "e.g. IndiGo / IRCTC / RedBus", "estimatedPrice": "price range in ${parsed.baseCurrency}", "tip": "booking tip" }`,
+    `    { "mode": "Train / Bus / Flight", "providerOrRoute": "specific platform or carrier e.g. IndiGo via MakeMyTrip / IRCTC Sleeper / RedBus AC / Goibibo", "estimatedPrice": "realistic fare range in ${parsed.baseCurrency}", "tip": "booking tip mentioning the platform" }`,
     `  ],`,
     `  "stayOptions": [`,
-    `    { "type": "Hostel / Budget Hotel / Homestay", "areaOrExample": "neighborhood or chain", "estimatedPricePerNight": "price range in ${parsed.baseCurrency}", "tip": "booking tip" }`,
+    `    { "type": "Hostel / Budget Hotel / Homestay", "areaOrExample": "neighborhood + platform/chain e.g. Zostel / Goibibo / MakeMyTrip / Booking.com", "estimatedPricePerNight": "realistic per-night range in ${parsed.baseCurrency}", "tip": "booking tip" }`,
     `  ],`,
     `  "savingTips": ["short practical tip 1", "short practical tip 2", "short practical tip 3"]`,
     `}`,
-    `Provide 3 transportOptions, 3 stayOptions, and 3 savingTips. Be realistic and concise.`,
+    `Provide 3 transportOptions, 3 stayOptions, and 3 savingTips. Use realistic, conservative market fares for ${parsed.originName} to ${parsed.destinationName} and name the official platform in providerOrRoute / areaOrExample.`,
   ].join("\n");
 
   const attempts: Array<{ model: string; useSearchGrounding: boolean }> = [

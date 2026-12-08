@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Calendar, Crown, MapPin, Shield, Users } from "lucide-react";
 import { InteractiveCard } from "@/components/motion/primitives";
+import { TripCardActions } from "@/components/trips/trip-card-actions";
 import { TripStatusBadge } from "@/components/trips/trip-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,12 +103,20 @@ export function TripCard({ trip }: { trip: TripSummaryCard }) {
         </div>
 
         <CardFooter className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
-          <Link
-            href={`/trips/${trip.id}/members`}
-            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-          >
-            Manage Members
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/trips/${trip.id}/members`}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              Manage Members
+            </Link>
+            <TripCardActions
+              tripId={trip.id}
+              tripName={trip.name}
+              status={trip.status}
+              myRole={trip.myRole}
+            />
+          </div>
           <Link href={`/trips/${trip.id}/overview`}>
             <Button size="sm" variant="outline" className="gap-1.5">
               <span>Open</span>
